@@ -48,6 +48,7 @@ const state = {
   playerSeq: 0,
   playerKind: "",
   hlsPlayer: null,
+  hintTimer: null,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -268,9 +269,19 @@ function render(animate = false) {
 function showPlayerHint(message, error = false) {
   const hint = $("#playerHint");
   if (!hint) return;
+  if (!message || error) clearTimeout(state.hintTimer);
   hint.textContent = message || "";
   hint.classList.toggle("hidden", !message);
   hint.classList.toggle("error", Boolean(error));
+}
+
+function flashPlayerHint(message, ms = 1200) {
+  clearTimeout(state.hintTimer);
+  showPlayerHint(message);
+  state.hintTimer = setTimeout(() => {
+    const hint = $("#playerHint");
+    if (hint && !hint.classList.contains("error") && hint.textContent === message) showPlayerHint("");
+  }, ms);
 }
 
 function destroyHlsPlayer() {
@@ -1284,7 +1295,47 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !$("#playerModal").classList.contains("hidden")) closePlayer();
+    const modal = $("#playerModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    if (event.key === "Escape") {
+      closePlayer();
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const target = event.target;
+    if (target && target.closest && target.closest("input, textarea, select, button, a")) return;
+    const video = $("#playerVideo");
+    if (!video || !state.playerKind) return;
+    if (event.code === "Space" || event.key === " ") {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (video.paused) {
+        const attempt = video.play();
+        if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+        flashPlayerHint("播放");
+      } else {
+        video.pause();
+        flashPlayerHint("已暂停");
+      }
+      return;
+    }
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      const delta = event.key === "ArrowRight" ? 5 : -5;
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      let next = Math.max(0, video.currentTime + delta);
+      if (duration > 0) next = Math.min(duration, next);
+      video.currentTime = next;
+      flashPlayerHint(`${delta > 0 ? "快进" : "后退"} 5 秒`);
+      return;
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const delta = event.key === "ArrowUp" ? 0.1 : -0.1;
+      video.volume = Math.min(1, Math.max(0, Math.round((video.volume + delta) * 10) / 10));
+      if (event.key === "ArrowUp") video.muted = false;
+      flashPlayerHint(`音量 ${Math.round(video.volume * 100)}%`);
+    }
   });
 
   document.querySelectorAll(".side-nav-item").forEach(tab => tab.addEventListener("click", () => {

@@ -28,6 +28,7 @@ Both editions share the site parser and download core, but their data directorie
 - Cache listing pages locally (first page 5 min, deeper pages 30 min) and prefetch the next page; scrolling to the bottom loads more seamlessly
 - Display titles, thumbnails, authors, durations, view counts, and viewkeys
 - Click any video card in the catalog to open the popup player: downloaded files play locally and everything else streams online (proxied MP4 with Range, proxied HLS, with seek support); covers show "downloaded / downloading xx% / queued / paused", and a toast appears when a download finishes
+- Player keyboard controls: `Space` play/pause, `←` / `→` seek back/forward 5 seconds, `↑` / `↓` volume, `Esc` close
 - Select one or all videos and keep browsing after adding downloads
 - Queue additional downloads while another batch is running
 - Resolve `.m3u8` and `.mp4` streams with concurrent HLS fragments, retries, and resume support
@@ -48,6 +49,8 @@ Both editions share the site parser and download core, but their data directorie
 ## Windows Quick Start
 
 **Desktop app (recommended)**: double-click `91Fetch.exe` in the project folder to open a native window (Windows WebView2 runtime) — no browser tab, no console window. Data lives next to the exe: an exe in the project root reuses the existing `site.json` and `downloads/`; an exe in an empty folder creates `site.json` on first run and runs standalone.
+
+**The whole app is a single exe file**: copy it to another machine and it runs as-is (64-bit Windows 10/11; on rare stripped-down systems install Microsoft Edge WebView2 Runtime once). Catalog and download history are not packed inside the exe — copy `site.json` and `downloads/` too if you want to bring your data along.
 
 Rebuild the exe (install `pyinstaller` first):
 
