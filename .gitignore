@@ -18,4 +18,4 @@ site.json
 .workbuddy/
 build/
 dist/
-/91Fetch.exe
+/*.exe
