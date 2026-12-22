@@ -629,7 +629,12 @@ def test_downloader_retries_dropped_connection(tmp_path, monkeypatch):
     from viewkey_batch import downloader as dl
 
     calls: list[int] = []
-    item = VideoItem("https://example.test/watch?viewkey=abc", "abc", title="断线测试")
+    item = VideoItem(
+        "https://example.test/watch?viewkey=abc",
+        "abc",
+        title="断线测试",
+        stream_url="https://cdn.test/abc.mp4",
+    )
 
     class FakeYDL:
         def __init__(self, options):
@@ -809,6 +814,36 @@ def test_download_one_records_failure_reason(tmp_path, monkeypatch):
     assert isolated.download_status["a"]["error"] == "CDN 空响应"
 
 
+def test_download_one_rejects_missing_stream_url(tmp_path, monkeypatch):
+    """取流结果没有直链时明确失败，不能把页面地址交给 yt-dlp 撞 Piracy 黑名单。"""
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    scheduler = web.DownloadScheduler()
+    monkeypatch.setattr(web, "scheduler", scheduler)
+    monkeypatch.setattr(web, "build_client", lambda *a, **k: _NullClient())
+    monkeypatch.setattr(web, "refresh_page_url", lambda item, config, client: item)
+    monkeypatch.setattr(web, "get_video_dir", lambda: tmp_path / "videos")
+
+    class StubCrawler:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def resolve(self, item, prefer_hd=False):
+            return item
+
+    class StubBatch:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("没有直链时不应启动下载器")
+
+    monkeypatch.setattr(web, "Crawler", StubCrawler)
+    monkeypatch.setattr(web, "BatchDownloader", StubBatch)
+
+    scheduler._run("a")
+
+    status = isolated.download_status["a"]
+    assert status["state"] == "failed"
+    assert "未解析出视频直链" in status["error"]
+
+
 def test_removed_download_stays_hidden(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "CATALOG_PATH", tmp_path / "catalog.jsonl")
     monkeypatch.setattr(web, "STATE_PATH", tmp_path / "state.json")
@@ -923,7 +958,12 @@ def test_downloader_retries_stalled_attempt(tmp_path, monkeypatch):
 
     calls: list[int] = []
     retries: list[tuple[int, int]] = []
-    item = VideoItem("https://example.test/watch?viewkey=abc", "abc", title="停滞测试")
+    item = VideoItem(
+        "https://example.test/watch?viewkey=abc",
+        "abc",
+        title="停滞测试",
+        stream_url="https://cdn.test/abc.mp4",
+    )
 
     class FakeYDL:
         def __init__(self, options):

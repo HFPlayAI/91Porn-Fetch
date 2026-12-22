@@ -70,3 +70,22 @@ def test_finalize_leaves_real_mp4_alone(tmp_path, monkeypatch):
 
     assert finalize_media(path) == path
     assert path.exists()
+
+
+def test_attempt_refuses_page_url_without_stream(tmp_path, monkeypatch):
+    """没有直链时不能把页面地址交给 yt-dlp：91porn.com 在它的 Piracy 黑名单里。"""
+    from viewkey_batch.models import VideoItem
+
+    constructed: list[int] = []
+
+    class FakeYDL:
+        def __init__(self, *args, **kwargs):
+            constructed.append(1)
+
+    monkeypatch.setattr(downloader, "YoutubeDL", FakeYDL)
+    item = VideoItem("https://example.test/view_video.php?viewkey=abc", "abc", title="abc")
+
+    result = downloader.BatchDownloader(tmp_path, workers=1).download([item])
+
+    assert constructed == []
+    assert result[0][1] and "stream_url" in result[0][1]

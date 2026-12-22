@@ -245,7 +245,11 @@ class BatchDownloader:
     def _attempt(self, item: VideoItem) -> tuple[str, str]:
         """执行一次下载尝试，返回 (错误信息, 错误类型)："stall" / "drop" / ""。"""
 
-        url = item.stream_url or item.page_url
+        if not item.stream_url:
+            # 页面地址不是媒体地址：交给 yt-dlp 要么解析失败，要么撞上它的
+            # KnownPiracyIE 黑名单（91porn.com 在列），0 秒就报 Piracy
+            return "页面未解析出视频直链（stream_url 为空），无法下载", ""
+        url = item.stream_url
         target_dir = self.output_dir
         date_folder = datetime.now().strftime("%Y-%m-%d")
         category_folder = re.sub(r'[^A-Za-z0-9._-]+', "_", item.source or "uncategorized").strip("._") or "uncategorized"
@@ -285,8 +289,6 @@ class BatchDownloader:
             "buffersize": 1024 * 1024,
             # CDN 卡住时尽快让连接失败，配合上层的停滞看门狗一起用
             "socket_timeout": 10,
-            # 禁用 yt-dlp 的某些站点检查（解决 Piracy 错误）
-            "skip_download": False,
         }
         if self.progress_callback:
             options["progress_hooks"] = [lambda data: self.progress_callback(item, data)]

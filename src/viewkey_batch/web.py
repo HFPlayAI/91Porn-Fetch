@@ -1010,6 +1010,14 @@ def download_one(key: str, item: VideoItem) -> None:
             store.add(fresh)
             store.save()
 
+    if not item.stream_url:
+        # 没有直链时绝不能把页面地址丢给 yt-dlp：新版 yt-dlp 把 91porn 域名
+        # 列进了 KnownPiracyIE 黑名单，会 0 秒报「Piracy」直接失败
+        raise RuntimeError(
+            f"{item.viewkey} 未解析出视频直链（stream_url 为空）："
+            "站点页面结构可能已变化或抓取规则不匹配，请检查抓取规则后再试"
+        )
+
     if scheduler.should_stop(key):
         _set_status(key, state="paused")
         return

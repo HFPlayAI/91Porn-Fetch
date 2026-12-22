@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.1.16
+
+这一版修「任务 0 秒失败并报 `[Piracy] This website is no longer supported`」：yt-dlp 2026.10.21 把 `91porn.com` 列进了 `KnownPiracyIE` 黑名单，而下载器在 `stream_url` 为空时会回退成页面地址交给 yt-dlp，于是直接撞黑名单。
+
+- 取流后 `stream_url` 为空时直接给出明确失败原因（「未解析出视频直链…请检查抓取规则后再试」），不再把页面地址交给 yt-dlp
+- 下载器兜底：`BatchDownloader` 只接受真实媒体直链，`stream_url` 为空一律拒绝，CLI 等旁路同样不会触发 Piracy 误杀
+- 移除无效的 `skip_download` 选项与误导注释（它并不能关闭 yt-dlp 的站点检查）
+- 补回归测试：Web 取流为空的任务明确失败；下载器不会把页面 URL 传给 yt-dlp
+
 ## 1.1.15
 
 这一版修「下载永远卡在 0%」：任务反复重试几千次也下不完，但代理明明是通的。
