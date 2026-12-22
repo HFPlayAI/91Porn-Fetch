@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date, timedelta
 from pathlib import Path
 from time import time, time_ns
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
@@ -10,7 +11,7 @@ import httpx
 
 from .http import RateLimitedClient
 from .models import SiteConfig, VideoItem
-from .parser import parse_listing, parse_video_page, requires_login
+from .parser import parse_added_date, parse_listing, parse_video_page, requires_login
 
 
 log = logging.getLogger(__name__)
@@ -88,7 +89,16 @@ class Crawler:
         item = parse_video_page(response.text, str(response.url), item, self.config)
         if not item.stream_url:
             if requires_login(response.text):
-                raise RuntimeError(LOGIN_REQUIRED_HINT)
+                hint = LOGIN_REQUIRED_HINT
+                added = parse_added_date(response.text)
+                if added:
+                    try:
+                        visible = (date.fromisoformat(added) + timedelta(days=10)).isoformat()
+                    except ValueError:
+                        visible = ""
+                    if visible:
+                        hint = f"{hint}（添加时间 {added}，游客最早 {visible} 可看；到期后点「重试」）"
+                raise RuntimeError(hint)
             item = self.resolve_stream(item)
         return item
 

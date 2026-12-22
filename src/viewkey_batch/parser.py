@@ -117,6 +117,20 @@ LOGIN_REQUIRED_MARKERS = (
 )
 
 
+_ADDED_DATE_RE = re.compile(r"添加时间\s*[:：][^0-9]{0,120}?(\d{4}-\d{2}-\d{2})")
+
+
+def parse_added_date(html: str) -> str:
+    """详情页「添加时间」的日期（YYYY-MM-DD），取不到返回空串。
+
+    91porn 对游客的限制是「只能观看 10 天前的视频」。登录墙页面本身
+    没有播放源，但页面上的「添加时间」能算出这条视频哪天起游客可看
+    （添加日期 + 10 天），提示里带上它，用户就知道什么时候回来重试。
+    """
+    match = _ADDED_DATE_RE.search(html or "")
+    return match.group(1) if match else ""
+
+
 def requires_login(html: str) -> bool:
     """页面是否在提示「仅限登录用户观看」（游客只能看 10 天前的视频）。"""
     text = html or ""

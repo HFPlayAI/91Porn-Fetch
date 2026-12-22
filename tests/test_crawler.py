@@ -86,6 +86,28 @@ def test_resolve_reports_login_required_page():
 
 
 @respx.mock
+def test_resolve_login_required_hint_includes_guest_visible_date():
+    """登录墙提示附带「添加时间 + 10 天」的游客可看日期。"""
+    respx.get("https://example.test/view_video.php?viewkey=abc").mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                "<html><body><span class='info'>添加时间: </span>"
+                "<span class='title-yakov'>2026-12-17</span>"
+                "<b>最新视频仅限登录用户观看，请登录或免费注册后观看。游客可以观看 10 天前的视频。</b>"
+                "</body></html>"
+            ),
+        )
+    )
+    with RateLimitedClient(fast_config(), {}) as client:
+        with pytest.raises(RuntimeError, match="2026-12-27") as excinfo:
+            Crawler(client, fast_config()).resolve(
+                VideoItem("https://example.test/view_video.php?viewkey=abc", "abc")
+            )
+    assert "添加时间 2026-12-17" in str(excinfo.value)
+
+
+@respx.mock
 def test_resolve_prefer_hd_falls_back_to_normal_page():
     respx.get("https://example.test/view_video_hd.php?viewkey=abc").mock(
         return_value=httpx.Response(404, text="not found")

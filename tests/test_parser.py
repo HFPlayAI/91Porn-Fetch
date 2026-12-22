@@ -1,6 +1,6 @@
 from viewkey_batch.crawler import fresh_listing_url, listing_page_url, with_page
 from viewkey_batch.models import SiteConfig, VideoItem
-from viewkey_batch.parser import parse_listing, parse_video_page
+from viewkey_batch.parser import parse_added_date, parse_listing, parse_video_page
 
 
 CONFIG = SiteConfig(
@@ -132,3 +132,12 @@ def test_video_page_strips_title_label_prefix():
     item = parse_video_page(html, item.page_url, item, config)
 
     assert item.title == "真实标题"
+
+
+def test_parse_added_date_reads_title_yakov_span():
+    html = '<span class="info">添加时间: </span>\n<span class="title-yakov">2026-12-17</span>'
+    assert parse_added_date(html) == "2026-12-17"
+
+
+def test_parse_added_date_returns_empty_when_missing():
+    assert parse_added_date("<html><body>无日期</body></html>") == ""
