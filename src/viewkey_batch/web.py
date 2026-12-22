@@ -1562,6 +1562,8 @@ def thumbnail(u: str) -> Response:
 
 def collect_downloads() -> dict:
     """汇总下载管理的任务列表，供 /api/downloads 与批量续传共用。"""
+    # 目录标题被重新采集恢复后，历史上只以站名命名的文件跟着改回标题（可重复调用）
+    repair_misnamed_media()
     video_dir = get_video_dir()
     files_by_key = scan_media_files()
     entries: list[dict] = []

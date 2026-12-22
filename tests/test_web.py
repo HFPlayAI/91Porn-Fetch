@@ -945,6 +945,25 @@ def test_repair_misnamed_media_renames_brand_only(tmp_path, monkeypatch):
     assert (video_dir / "我的收藏 [old].mp4").exists()
 
 
+def test_collect_downloads_renames_file_once_title_known(tmp_path, monkeypatch):
+    """目录标题恢复后，轮询下载列表时就把「91porn [key]」文件改回真实标题。"""
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    monkeypatch.setattr(web, "site_hosts", lambda: {"91porn.com"})
+    isolated.videos["a"].title = "真实标题"
+    isolated.download_status["a"] = {"state": "completed", "percent": 100, "error": ""}
+    (video_dir / "91porn [a].mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 70000)
+
+    payload = web.collect_downloads()
+
+    assert (video_dir / "真实标题 [a].mp4").exists()
+    assert not (video_dir / "91porn [a].mp4").exists()
+    entry = next(item for item in payload["downloads"] if item["viewkey"] == "a")
+    assert entry["file_name"] == "真实标题 [a].mp4" and entry["state"] == "completed"
+
+
 def test_removed_download_stays_hidden(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "CATALOG_PATH", tmp_path / "catalog.jsonl")
     monkeypatch.setattr(web, "STATE_PATH", tmp_path / "state.json")
