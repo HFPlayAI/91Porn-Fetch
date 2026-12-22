@@ -7,9 +7,9 @@
   <script>
     document.documentElement.dataset.theme = localStorage.getItem("viewkey-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=38">
+  <link rel="stylesheet" href="/static/styles.css?v=39">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
-  <script src="/static/app.js?v=38" defer></script>
+  <script src="/static/app.js?v=39" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -243,6 +243,17 @@
         </form>
       </div>
     </main>
+  </div>
+
+  <div id="playerModal" class="player-modal hidden" role="dialog" aria-modal="true" aria-labelledby="playerTitle">
+    <div class="player-backdrop" data-player-close></div>
+    <div class="player-dialog">
+      <div class="player-header">
+        <strong id="playerTitle">视频播放</strong>
+        <button class="icon-button" id="playerCloseButton" type="button" title="关闭播放器"><i data-lucide="x"></i></button>
+      </div>
+      <video id="playerVideo" controls playsinline preload="metadata"></video>
+    </div>
   </div>
 
   <div id="toastRegion" class="toast-region" aria-live="polite"></div>

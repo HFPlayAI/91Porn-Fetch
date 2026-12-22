@@ -151,6 +151,14 @@ DROP_MARKERS = (
     "read timed out",
     "the read operation timed out",
     "unable to download webpage",
+    # TLS 握手被出口/代理掐断（ConnectError），下一轮换连接往往就能恢复
+    "unexpected_eof_while_reading",
+    "unexpected eof while reading",
+    "eof occurred in violation of protocol",
+    "the handshake operation timed out",
+    # yt-dlp 在 CDN 提前断流时抛「Downloaded X bytes, expected Y bytes」，
+    # 保留 .part 续传即可，不能当永久失败
+    "bytes, expected ",
 )
 
 

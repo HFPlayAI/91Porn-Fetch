@@ -92,3 +92,43 @@ def test_first_listing_page_preserves_category_and_gets_cache_buster():
     assert "viewtype=basic" in fresh
     assert "page=" not in fresh
     assert "_vkb=" in fresh
+
+
+def test_video_page_skips_site_name_heading_and_uses_title():
+    """91porn 详情页的 h1 是站名：不能拿来覆盖列表里的标题。"""
+    config = SiteConfig(
+        base_url="https://91porn.com", category_urls={}, author_url="",
+        title_selectors=("h1", "h2", "title"),
+    )
+    html = "<html><head><title>真实标题 - 91porn</title></head><body><h1>91porn</h1></body></html>"
+    item = VideoItem("https://91porn.com/view_video.php?viewkey=abc", "abc", title="列表标题")
+
+    item = parse_video_page(html, item.page_url, item, config)
+
+    assert item.title == "真实标题"
+
+
+def test_video_page_keeps_existing_title_when_detail_only_has_site_name():
+    config = SiteConfig(
+        base_url="https://91porn.com", category_urls={}, author_url="",
+        title_selectors=("h1", "title"),
+    )
+    html = "<html><head><title>91porn</title></head><body><h1>91porn</h1></body></html>"
+    item = VideoItem("https://91porn.com/view_video.php?viewkey=abc", "abc", title="列表里的好标题")
+
+    item = parse_video_page(html, item.page_url, item, config)
+
+    assert item.title == "列表里的好标题"
+
+
+def test_video_page_strips_title_label_prefix():
+    config = SiteConfig(
+        base_url="https://91porn.com", category_urls={}, author_url="",
+        title_selectors=("h4.login_register_header", "title"),
+    )
+    html = "<h4 class='login_register_header'>标题: 真实标题</h4>"
+    item = VideoItem("https://91porn.com/view_video.php?viewkey=abc", "abc")
+
+    item = parse_video_page(html, item.page_url, item, config)
+
+    assert item.title == "真实标题"

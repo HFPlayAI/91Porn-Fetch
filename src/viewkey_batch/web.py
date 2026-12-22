@@ -434,8 +434,10 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 @app.middleware("http")
 async def disable_local_cache(request: Request, call_next):
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-    response.headers["Pragma"] = "no-cache"
+    # 本地视频播放要走浏览器缓存与 Range 拖动，不能被 no-store 掐掉
+    if request.url.path != "/api/media":
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
     return response
 
 
@@ -475,15 +477,20 @@ def downloaded_keys() -> set[str]:
             continue
         if path.suffix.lower() in {".part", ".ytdl", ".temp"}:
             continue
-        match = re.search(r"\[([^\]]+)\]\.[^.]+$", path.name)
-        if not match:
+        key = key_from_media_name(path.name)
+        if not key:
             continue
         valid, _ = validate_media_file(path)
         if valid:
-            keys.add(match.group(1))
+            keys.add(key)
     with _downloaded_keys_lock:
         _downloaded_keys_cache[cache_key] = (now, frozenset(keys))
     return keys
+
+
+def invalidate_downloaded_keys_cache() -> None:
+    with _downloaded_keys_lock:
+        _downloaded_keys_cache.clear()
 
 
 # ---- 全局下载队列 ----
@@ -639,7 +646,18 @@ class DownloadScheduler:
                 download_one(key, item)
         except Exception as exc:
             log.exception("下载任务异常 %s", key)
-            _set_status(key, state="failed", error=str(exc))
+            salvaged = valid_media_for_key(key, str(exc))
+            if salvaged is not None:
+                # 异常可能发生在文件已经完整落盘之后：以磁盘为准，别把已完成记成失败
+                log.info("任务异常但媒体文件已完整落盘，按完成处理：%s（%s）", salvaged.name, str(exc).strip()[:80])
+                _set_status(
+                    key, state="completed", error="", percent=100, speed="", speed_bps=0.0, speed_at=0.0,
+                    total_bytes=_file_size(salvaged), downloaded_bytes=_file_size(salvaged),
+                )
+                invalidate_downloaded_keys_cache()
+            else:
+                # 底层异常翻译成人话：SSL/连接失败不该把 File/httpx 的原始堆栈甩给用户
+                _set_status(key, state="failed", error=describe_download_error(describe_site_error(exc)))
             # 异常路径同样要落盘，否则界面刷新后这条任务又变回「等待中」
             store.save_state()
         finally:
@@ -701,6 +719,7 @@ def reconcile_download_state() -> None:
     连开好几路请求，很容易刚启动就被限速。现在只把磁盘上已经完整的文件标成已完成，
     其余保持「已暂停」，等用户自己点「继续下载」或「下载全部未完成」。
     """
+    repair_misnamed_media()
     existing = downloaded_keys()
     if not existing:
         return
@@ -987,6 +1006,7 @@ def download_one(key: str, item: VideoItem) -> None:
             item = refresh_page_url(item, config, client)
             if scheduler.should_stop(key):
                 _set_status(key, state="paused")
+                store.save_state()
                 return
             try:
                 fresh = _resolve_with_cooldown(crawler, item, settings.prefer_hd)
@@ -1020,6 +1040,7 @@ def download_one(key: str, item: VideoItem) -> None:
 
     if scheduler.should_stop(key):
         _set_status(key, state="paused")
+        store.save_state()
         return
 
     watch: dict[str, tuple[float, int]] = {}
@@ -1078,6 +1099,13 @@ def download_one(key: str, item: VideoItem) -> None:
     _item, error = downloader.download_one(item)
     stats = getattr(downloader, "last_stats", None) or {}
     if error:
+        # 先看磁盘：最后一个字节已经落盘、只是收尾时报了网络错误的情况，
+        # 不能再走让位/重试或记失败，直接按下载成功收尾
+        salvaged = valid_media_for_key(key, error)
+        if salvaged is not None:
+            log.info("下载器报错但媒体文件已完整落盘，按完成处理：%s（%s）", salvaged.name, error.strip()[:80])
+            error = ""
+    if error:
         # 停滞 → 让位冷却；连不上（握手超时/一直掉线）→ 同样让位，别占着位子空转
         if is_stalled_error(error) and _yield_task(key, error, "stall"):
             return
@@ -1120,9 +1148,21 @@ def finish_download(key: str, error: str) -> None:
     if scheduler.should_stop(key) or "任务已暂停或删除" in (error or ""):
         current.update(state="paused", error="", speed="", speed_bps=0.0, speed_at=0.0)
     elif error:
-        current.update(state="failed", error=describe_download_error(error), speed="", speed_bps=0.0, speed_at=0.0)
+        salvaged = valid_media_for_key(key, error)
+        if salvaged is not None:
+            # yt-dlp/网络可能在最后一个字节落盘之后才报错（CDN 收尾断连等）：
+            # 磁盘上完整的合法文件才是真相，直接按完成处理，别等重启才纠正
+            log.info("任务报错但媒体文件已完整落盘，按完成处理：%s（%s）", salvaged.name, error.strip()[:80])
+            current.update(
+                state="completed", percent=100, error="", speed="", speed_bps=0.0, speed_at=0.0,
+                total_bytes=_file_size(salvaged), downloaded_bytes=_file_size(salvaged),
+            )
+            invalidate_downloaded_keys_cache()
+        else:
+            current.update(state="failed", error=describe_download_error(error), speed="", speed_bps=0.0, speed_at=0.0)
     else:
         current.update(state="completed", percent=100, error="", speed="", speed_bps=0.0, speed_at=0.0)
+        invalidate_downloaded_keys_cache()
     with store.lock:
         store.download_status[key] = current
     store.save_state()
@@ -1523,23 +1563,12 @@ def thumbnail(u: str) -> Response:
 def collect_downloads() -> dict:
     """汇总下载管理的任务列表，供 /api/downloads 与批量续传共用。"""
     video_dir = get_video_dir()
-    try:
-        files = list(video_dir.rglob("*")) if video_dir.exists() else []
-    except OSError:
-        files = []
-    media_files = [
-        path for path in files
-        if _is_media_candidate(path)
-    ]
-    files_by_key: dict[str, Path] = {}
-    for path in media_files:
-        match = re.search(r"\[([^\]]+)\]", path.name)
-        if match and (match.group(1) not in files_by_key or _file_mtime(path) > _file_mtime(files_by_key[match.group(1)])):
-            files_by_key[match.group(1)] = path
+    files_by_key = scan_media_files()
     entries: list[dict] = []
     # 已完成、但磁盘上文件已经不在了：按「用户看完删掉了」处理，从下载管理里收掉。
     # 之前这种情况被改判成 failed 写回 state.json，结果删一次文件就多一批失败任务。
     removed: set[str] = set()
+    promoted: dict[str, dict] = {}
     dir_ready = video_dir.exists()
     with store.lock:
         videos = list(store.videos.values())
@@ -1560,6 +1589,10 @@ def collect_downloads() -> dict:
         validation_error = MISSING_FILE_MARK
         if matched:
             media_valid, validation_error = validate_media_file(matched)
+            expected_match = _EXPECTED_BYTES_RE.search(prior_error)
+            if media_valid and expected_match and _file_size(matched) < int(expected_match.group(1)):
+                media_valid = False
+                validation_error = "文件没有下完整"
         if matched is None and dir_ready:
             if state == "completed":
                 removed.add(item.identity)
@@ -1568,10 +1601,12 @@ def collect_downloads() -> dict:
             if state == "failed" and prior_error.startswith(MISSING_FILE_MARK):
                 removed.add(item.identity)
                 continue
-        if matched and media_valid and state == "failed" and prior_error.startswith(MISSING_FILE_MARK):
-            # 文件被恢复（从回收站找回 / 重新拷回来），状态跟着回到已完成
+        if matched and media_valid and state == "failed":
+            # 磁盘上已经有完整的合法文件就按完成算：yt-dlp 可能在落盘后才报错
+            # （CDN 收尾断连等），以前要等下次启动 reconcile 才改回来，这里当场纠正
             state = "completed"
-            status = {**status, "state": "completed", "percent": 100, "error": ""}
+            status = {**(status or {}), "state": "completed", "percent": 100, "error": ""}
+            promoted[item.identity] = status
         if state == "completed" and not media_valid and dir_ready:
             state = "failed"
             status = {
@@ -1603,10 +1638,15 @@ def collect_downloads() -> dict:
                 "modified": _file_mtime(matched),
             }
         )
-    if removed:
+    if removed or promoted:
         with store.lock:
             for key in removed:
                 store.download_status.pop(key, None)
+            for key, fixed in promoted.items():
+                current = store.download_status.get(key)
+                # 期间用户可能已经重新排队或删除，只在状态仍是 failed 时纠正
+                if current and current.get("state") == "failed":
+                    store.download_status[key] = fixed
         for key in sorted(removed):
             log.info("已完成的任务文件已不存在，按已删除处理，移出下载列表：%s", key)
         store.save_state()
@@ -1660,11 +1700,18 @@ def unfinished_downloads() -> dict:
     }
 
 
-def _is_media_candidate(path: Path) -> bool:
-    try:
-        return path.is_file() and path.name != ".downloaded.txt" and path.suffix.lower() not in {".part", ".ytdl", ".temp"}
-    except OSError:
-        return False
+@app.get("/api/media")
+def media(key: str) -> FileResponse:
+    """在浏览器里播放本地已下载的视频（按 identity 查文件，不接受客户端传路径）。"""
+    wanted = (key or "").strip()
+    if not wanted:
+        raise HTTPException(400, "缺少视频标识")
+    path = scan_media_files().get(wanted)
+    if path is None:
+        raise HTTPException(404, "本地还没有这个视频文件，可能还没下载完成或已被删除")
+    media_type = MEDIA_CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    # FileResponse 自带 Range/206 支持，浏览器拖动进度条不会重下整个文件
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})
 
 
 def _file_size(path: Path | None) -> int:
@@ -1679,6 +1726,123 @@ def _file_mtime(path: Path | None) -> float:
         return path.stat().st_mtime if path else 0
     except OSError:
         return 0
+
+
+MEDIA_SUFFIXES = {".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".flv", ".wmv", ".ts", ".m2ts"}
+MEDIA_CONTENT_TYPES = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+    ".flv": "video/x-flv",
+    ".wmv": "video/x-ms-wmv",
+    ".ts": "video/mp2t",
+    ".m2ts": "video/mp2t",
+}
+_FILE_KEY_RE = re.compile(r"\[([^\]]+)\]\.[A-Za-z0-9]+$")
+
+
+def key_from_media_name(name: str) -> str:
+    """从「标题 [identity].mp4」取末尾的 identity；标题里带 [原创] 也不会取错。"""
+    match = _FILE_KEY_RE.search(name)
+    return match.group(1) if match else ""
+
+
+def scan_media_files() -> dict[str, Path]:
+    """按 identity 汇总下载目录里的媒体文件；同一 identity 有多份时取最新的。"""
+    directory = get_video_dir()
+    if not directory.exists():
+        return {}
+    try:
+        files = list(directory.rglob("*"))
+    except OSError:
+        return {}
+    found: dict[str, Path] = {}
+    for path in files:
+        try:
+            if not path.is_file() or path.suffix.lower() not in MEDIA_SUFFIXES:
+                continue
+            mtime = path.stat().st_mtime
+        except OSError:
+            continue
+        key = key_from_media_name(path.name)
+        if not key:
+            continue
+        previous = found.get(key)
+        if previous is None or mtime > _file_mtime(previous):
+            found[key] = path
+    return found
+
+
+_EXPECTED_BYTES_RE = re.compile(r"expected\s+(\d+)\s+bytes", re.I)
+
+
+def valid_media_for_key(key: str, error: str = "") -> Path | None:
+    """磁盘上这条视频有没有已经完整落盘的合法媒体文件。"""
+    path = scan_media_files().get(key)
+    if path is None:
+        return None
+    valid, _ = validate_media_file(path)
+    if not valid:
+        return None
+    # yt-dlp 报「Downloaded X bytes, expected Y bytes」说明收尾时没下满，
+    # 哪怕文件头像 MP4 也不能当完整
+    match = _EXPECTED_BYTES_RE.search(error or "")
+    if match and _file_size(path) < int(match.group(1)):
+        return None
+    return path
+
+
+def repair_misnamed_media() -> int:
+    """把历史上被站名标题写坏的文件名改回来（只动「91porn/video」这类空壳标题）。"""
+    directory = get_video_dir()
+    if not directory.exists():
+        return 0
+    with store.lock:
+        videos = {item.identity: item for item in store.videos.values()}
+
+    def looks_generic(text: str) -> bool:
+        value = re.sub(r"\s+", " ", (text or "").strip()).lower()
+        if value in {"", "video", "untitled"}:
+            return True
+        for host in site_hosts():
+            host = host.lower()
+            if value in {host, host.split(".")[0]}:
+                return True
+        return False
+
+    try:
+        files = list(directory.rglob("*"))
+    except OSError:
+        return 0
+    renamed = 0
+    for path in files:
+        try:
+            if not path.is_file():
+                continue
+        except OSError:
+            continue
+        match = re.match(r"^(.*?) \[([^\]]+)\](\.[A-Za-z0-9]+(?:\.part)?)$", path.name)
+        if not match:
+            continue
+        old_title, key, suffix = match.groups()
+        if not looks_generic(old_title):
+            continue
+        item = videos.get(key)
+        if item is None or looks_generic(item.title):
+            continue
+        target = path.with_name(f"{item.filename}{suffix.lower()}")
+        if target == path or target.exists():
+            continue
+        try:
+            path.replace(target)
+        except OSError:
+            continue
+        renamed += 1
+        log.info("修正历史下载文件名：%s → %s", path.name, target.name)
+    return renamed
 
 
 @app.post("/api/crawl")

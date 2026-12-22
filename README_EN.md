@@ -27,6 +27,7 @@ Both editions share the site parser and download core, but their data directorie
 - Site-wide search by title or username, or paste a viewkey / video URL to open one video directly
 - Cache listing pages locally (first page 5 min, deeper pages 30 min) and prefetch the next page; scrolling to the bottom loads more seamlessly
 - Display titles, thumbnails, authors, durations, view counts, and viewkeys
+- Click any downloaded video card in the catalog to play the local file in a popup player (with seek support); covers show "downloaded / downloading xx% / queued / paused", and a toast appears when a download finishes
 - Select one or all videos and keep browsing after adding downloads
 - Queue additional downloads while another batch is running
 - Resolve `.m3u8` and `.mp4` streams with concurrent HLS fragments, retries, and resume support

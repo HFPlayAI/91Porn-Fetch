@@ -18,7 +18,7 @@
   "search_url": "/search_result.php?search_type=search_videos&search_id={query}&min_duration=",
   "video_url": "/view_video.php?viewkey={viewkey}",
   "video_link_selector": "a[href*='view_video.php?viewkey='], a[href*='view_video_hd.php?viewkey=']",
-  "title_selectors": ["h1", "h2", "title"],
+  "title_selectors": ["h4.login_register_header", "h1", "h2", "title"],
   "author_selectors": [".author a", "a[href*='uvideos.php?UID=']", "a[href*='UID=']"],
   "timeout": 30,
   "request_interval": 1.5,

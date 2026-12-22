@@ -43,6 +43,8 @@ const state = {
   proxyReady: true,
   lastErrorToast: "",
   lastErrorAt: 0,
+  downloadsReady: false,
+  completedNotified: new Set(),
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -226,14 +228,27 @@ function render(animate = false) {
       event.target.checked ? state.selected.add(card.dataset.key) : state.selected.delete(card.dataset.key);
       render();
       });
+      card.addEventListener("click", event => {
+        if (event.target.closest(".card-select")) return;
+        openPlayer(card.dataset.key);
+      });
     }
     existing.delete(key);
     card.style.setProperty("--card-index", Math.min(index, 12));
     card.classList.toggle("selected", selected);
     card.querySelector("input").checked = selected;
-    card.querySelector(".downloaded-badge-slot").innerHTML = state.downloadedKeys.has(key)
-      ? '<span class="downloaded-badge"><i data-lucide="check"></i>已下载</span>'
-      : "";
+    card.classList.toggle("playable", state.downloadedKeys.has(key));
+    let badge = "";
+    if (state.downloadedKeys.has(key)) {
+      badge = '<span class="downloaded-badge"><i data-lucide="check"></i>已下载</span>';
+    } else if (status?.state === "downloading") {
+      badge = `<span class="downloaded-badge downloading-badge"><i data-lucide="loader"></i>下载中 ${Math.round(Number(status.percent || 0))}%</span>`;
+    } else if (status?.state === "queued") {
+      badge = '<span class="downloaded-badge queued-badge"><i data-lucide="clock-3"></i>等待下载</span>';
+    } else if (status?.state === "paused") {
+      badge = '<span class="downloaded-badge paused-badge"><i data-lucide="pause"></i>已暂停</span>';
+    }
+    card.querySelector(".downloaded-badge-slot").innerHTML = badge;
     grid.append(card);
   });
   existing.forEach(card => card.remove());
@@ -245,6 +260,42 @@ function render(animate = false) {
     state.animationTimer = setTimeout(() => grid.classList.remove("animate-in"), 900);
   }
   if (window.lucide) lucide.createIcons();
+}
+
+function openPlayer(key) {
+  const video = state.videos.find(entry => videoKey(entry) === key);
+  const status = state.statuses[key];
+  const downloaded = state.downloadedKeys.has(key) || status?.state === "completed";
+  if (!downloaded) {
+    if (status?.state === "downloading" || status?.state === "queued") {
+      toast("视频还在下载中，下载完成后即可点击播放");
+    } else {
+      toast("这个视频还没有下载，下载完成后可在目录里点击播放");
+    }
+    return;
+  }
+  const modal = $("#playerModal");
+  const player = $("#playerVideo");
+  if (!modal || !player) return;
+  $("#playerTitle").textContent = video?.title || key;
+  modal.classList.remove("hidden");
+  document.body.classList.add("player-open");
+  player.src = `/api/media?key=${encodeURIComponent(key)}`;
+  const attempt = player.play();
+  if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+}
+
+function closePlayer() {
+  const modal = $("#playerModal");
+  const player = $("#playerVideo");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  document.body.classList.remove("player-open");
+  if (player) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+  }
 }
 
 // 侧栏任务分类的统一筛选规则，工具栏全选也复用
@@ -508,6 +559,17 @@ function maybeLoadMore() {
 async function loadDownloads() {
   try {
     const data = await api("/api/downloads");
+    const firstLoad = !state.downloadsReady;
+    state.downloadsReady = true;
+    const completed = data.downloads.filter(item => item.state === "completed");
+    if (!firstLoad) {
+      completed.forEach(item => {
+        if (!state.completedNotified.has(item.viewkey)) toast(`下载完成：${item.title || item.viewkey}`);
+      });
+    }
+    const present = new Set(data.downloads.map(item => item.viewkey));
+    state.completedNotified.forEach(key => { if (!present.has(key)) state.completedNotified.delete(key); });
+    completed.forEach(item => state.completedNotified.add(item.viewkey));
     state.downloads = data.downloads;
     state.downloadCounts = data.counts;
     state.downloadActive = data.active || null;
@@ -908,7 +970,8 @@ async function testProxy() {
 }
 
 function setView(view, {sync = true, replace = false} = {}) {
-    state.activeView = view;
+  closePlayer();
+  state.activeView = view;
   document.querySelectorAll(".side-nav-item").forEach(tab => tab.classList.toggle("active", tab.dataset.view === view));
   $("#catalogView").classList.toggle("hidden", view !== "catalog");
   $("#downloadsView").classList.toggle("hidden", view !== "downloads");
@@ -1146,6 +1209,16 @@ document.addEventListener("DOMContentLoaded", () => {
     document.documentElement.dataset.theme = next;
     localStorage.setItem("viewkey-theme", next);
     if (window.lucide) lucide.createIcons();
+  });
+  $("#playerCloseButton").addEventListener("click", closePlayer);
+  $("#playerModal").addEventListener("click", event => {
+    if (event.target.closest("[data-player-close]") || event.target.id === "playerModal") closePlayer();
+  });
+  $("#playerVideo").addEventListener("error", () => {
+    if ($("#playerVideo").getAttribute("src")) toast("视频文件无法播放，可能已被移动或删除", true);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !$("#playerModal").classList.contains("hidden")) closePlayer();
   });
 
   document.querySelectorAll(".side-nav-item").forEach(tab => tab.addEventListener("click", () => {

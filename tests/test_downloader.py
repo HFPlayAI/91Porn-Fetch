@@ -89,3 +89,10 @@ def test_attempt_refuses_page_url_without_stream(tmp_path, monkeypatch):
 
     assert constructed == []
     assert result[0][1] and "stream_url" in result[0][1]
+
+
+def test_ssl_eof_and_short_download_are_retryable_drops():
+    assert downloader.is_drop_error(
+        "[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)"
+    )
+    assert downloader.is_drop_error("ERROR: Downloaded 24362195 bytes, expected 151142581 bytes. Giving up")

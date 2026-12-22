@@ -77,6 +77,36 @@ def strip_site_suffix(title: str, config: SiteConfig) -> str:
     return stripped or title
 
 
+TITLE_LABEL_RE = re.compile(r"^\s*(?:标题|標題|title)\s*[:：]\s*", re.I)
+# 这些不是视频标题：验证页/错误页文案，不能拿来覆盖列表里已经拿到的标题
+GENERIC_PAGE_TITLES = {
+    "just a moment...",
+    "attention required! | cloudflare",
+    "access denied",
+    "error",
+    "video",
+    "untitled",
+}
+
+
+def clean_video_title(title: str, config: SiteConfig) -> str:
+    """去掉「标题:」标签前缀与「- 站名」尾巴，得到可直接当文件名用的标题。"""
+    value = TITLE_LABEL_RE.sub("", (title or "").strip())
+    return strip_site_suffix(value, config).strip()
+
+
+def is_generic_page_title(title: str, config: SiteConfig) -> bool:
+    """站名（91porn 的 <h1> 就是站名）或验证页标题，都不算视频标题。"""
+    value = re.sub(r"\s+", " ", (title or "").strip()).lower()
+    if not value or value in GENERIC_PAGE_TITLES:
+        return True
+    host = (urlparse(config.base_url).hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    brand = host.split(".")[0] if host else ""
+    return bool(host) and value in {host, brand}
+
+
 def viewkey_from_url(url: str, config: SiteConfig | None = None) -> str:
     """从视频页地址里取出视频 ID。
 
@@ -257,13 +287,30 @@ def parse_video_page(html: str, page_url: str, item: VideoItem, config: SiteConf
             if value:
                 item.thumbnail_url = urljoin(page_url, value)
                 break
-    for selector in config.title_selectors:
+    # 91porn 详情页的 <h1> 是站名（91porn），不是视频标题：逐个候选往下找，
+    # 跳过站名/验证页这类无效标题；全都无效时保留列表里已有的标题，绝不覆盖
+    candidates: list[str] = []
+    selectors = list(config.title_selectors)
+    # 旧版 sites.json 里的规则没有这个选择器，这里兜底补上（详情页真正的标题在 h4 里）
+    if "h4.login_register_header" not in selectors:
+        selectors.append("h4.login_register_header")
+    for selector in selectors:
         node = soup.select_one(selector)
-        if node and node.get_text(strip=True):
-            title = node.get_text(" ", strip=True)
-            # <title> 带站名尾巴（「标题 - 91porn」），会一路带进文件名
-            item.title = strip_site_suffix(title, config) if node.name == "title" else title
-            break
+        if node is not None:
+            text = node.get_text(" ", strip=True)
+            if text:
+                candidates.append(text)
+    for selector in ('meta[property="og:title"]', 'meta[name="twitter:title"]'):
+        node = soup.select_one(selector)
+        content = (node.get("content") or "").strip() if node is not None else ""
+        if content:
+            candidates.append(content)
+    for raw_title in candidates:
+        title = clean_video_title(raw_title, config)
+        if is_generic_page_title(title, config):
+            continue
+        item.title = title
+        break
     for selector in config.author_selectors:
         node = soup.select_one(selector)
         if node and node.get_text(strip=True):

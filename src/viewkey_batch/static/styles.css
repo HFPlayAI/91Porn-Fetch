@@ -366,3 +366,19 @@ h1 { margin: 0; font-size: 24px; line-height: 1.25; }
   .site-add-row { grid-template-columns: 1fr; }
   .site-add-button { width: 100%; }
 }
+
+/* 封面下载状态标识（下载中 / 等待 / 暂停） */
+.downloaded-badge.downloading-badge { background: #1f6feb; }
+.downloaded-badge.queued-badge { background: #5c6670; }
+.downloaded-badge.paused-badge { background: #8a6d1f; }
+.downloading-badge svg { animation: refresh-spin .9s linear infinite; }
+.video-card.playable .thumb { cursor: pointer; }
+
+/* 本地视频播放器弹窗 */
+body.player-open { overflow: hidden; }
+.player-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; }
+.player-backdrop { position: absolute; inset: 0; background: rgba(10, 13, 11, .78); }
+.player-dialog { position: relative; width: min(1080px, 100%); max-height: 100%; display: grid; gap: 10px; padding: 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.player-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.player-header strong { font-size: 13px; overflow-wrap: anywhere; }
+.player-dialog video { width: 100%; max-height: calc(100vh - 160px); background: #000; border-radius: 4px; display: block; }

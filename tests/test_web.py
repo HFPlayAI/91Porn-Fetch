@@ -20,7 +20,7 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=38" in response.text
+    assert "app.js?v=39" in response.text
     assert "账号安全" not in response.text
     assert "定时下载" not in response.text
 
@@ -842,6 +842,107 @@ def test_download_one_rejects_missing_stream_url(tmp_path, monkeypatch):
     status = isolated.download_status["a"]
     assert status["state"] == "failed"
     assert "未解析出视频直链" in status["error"]
+
+
+def test_media_route_serves_local_video_with_range(tmp_path, monkeypatch):
+    """播放器走 /api/media：支持 Range 拖动进度条，且不存在的 key 返回 404。"""
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    payload = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * (100 * 1024)
+    (video_dir / "标题 [abc123].mp4").write_bytes(payload)
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+
+    full = client.get("/api/media", params={"key": "abc123"})
+    assert full.status_code == 200
+    assert full.headers["content-type"].startswith("video/mp4")
+    assert full.content == payload
+    assert "no-store" not in full.headers.get("cache-control", "")
+
+    partial = client.get("/api/media", params={"key": "abc123"}, headers={"Range": "bytes=0-99"})
+    assert partial.status_code == 206
+    assert partial.content == payload[:100]
+    assert partial.headers["content-range"].startswith("bytes 0-99/")
+
+    assert client.get("/api/media", params={"key": "missing"}).status_code == 404
+    assert client.get("/api/media", params={"key": "../abc123"}).status_code == 404
+
+
+def test_collect_downloads_promotes_failed_task_when_file_is_complete(tmp_path, monkeypatch):
+    """下载器报错但文件其实完整：下载列表当场显示已完成，不用重启程序。"""
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    isolated.download_status["a"] = {
+        "state": "failed", "percent": 0,
+        "error": "ERROR: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol",
+    }
+    (video_dir / "标题 [a].mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 70000)
+
+    payload = web.collect_downloads()
+    entry = next(item for item in payload["downloads"] if item["viewkey"] == "a")
+
+    assert entry["state"] == "completed" and entry["error"] == ""
+    assert isolated.download_status["a"]["state"] == "completed"
+
+
+def test_finish_download_prefers_complete_file_over_error(tmp_path, monkeypatch):
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    monkeypatch.setattr(web, "scheduler", web.DownloadScheduler())
+    isolated.download_status["a"] = {"state": "downloading", "percent": 99}
+    (video_dir / "标题 [a].mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 70000)
+
+    web.finish_download("a", "ERROR: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol")
+
+    status = isolated.download_status["a"]
+    assert status["state"] == "completed"
+    assert status["error"] == "" and status["percent"] == 100
+
+
+def test_collect_downloads_keeps_short_download_failed(tmp_path, monkeypatch):
+    """yt-dlp 明确说 expected N bytes 时，文件没下满不能按完成算。"""
+    isolated = _queued_store(tmp_path, monkeypatch, ["b"])
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    isolated.download_status["b"] = {
+        "state": "failed", "percent": 0,
+        "error": "ERROR: Downloaded 70000 bytes, expected 999999 bytes. Giving up",
+    }
+    (video_dir / "标题 [b].mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 70000)
+
+    payload = web.collect_downloads()
+    entry = next(item for item in payload["downloads"] if item["viewkey"] == "b")
+
+    assert entry["state"] == "failed"
+
+
+def test_repair_misnamed_media_renames_brand_only(tmp_path, monkeypatch):
+    """历史遗留的「91porn [key].mp4」按目录标题改回；正常文件名（用户改过）不动。"""
+    monkeypatch.setattr(web, "CATALOG_PATH", tmp_path / "catalog.jsonl")
+    monkeypatch.setattr(web, "STATE_PATH", tmp_path / "state.json")
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    monkeypatch.setattr(web, "site_hosts", lambda: {"91porn.com"})
+    isolated = web.Store()
+    isolated.add(VideoItem("https://example.test/watch?viewkey=abc", "abc", title="真实标题"))
+    isolated.add(VideoItem("https://example.test/watch?viewkey=old", "old", title="当前标题"))
+    monkeypatch.setattr(web, "store", isolated)
+    (video_dir / "91porn [abc].mp4").write_bytes(b"video")
+    (video_dir / "91porn [abc].mp4.part").write_bytes(b"partial")
+    (video_dir / "我的收藏 [old].mp4").write_bytes(b"video")
+
+    renamed = web.repair_misnamed_media()
+
+    assert renamed == 2
+    assert (video_dir / "真实标题 [abc].mp4").exists()
+    assert (video_dir / "真实标题 [abc].mp4.part").exists()
+    assert not (video_dir / "91porn [abc].mp4").exists()
+    assert (video_dir / "我的收藏 [old].mp4").exists()
 
 
 def test_removed_download_stays_hidden(tmp_path, monkeypatch):
