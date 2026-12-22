@@ -1,5 +1,18 @@
 # 更新记录
 
+## 1.3.0
+
+这一版把它从「本地网页 + 命令行启动」变成真正的桌面程序，并补上未下载视频的在线预览。
+
+- **桌面窗口版**：新增 `viewkey_batch.desktop` 入口（pywebview + Windows WebView2）：内置 FastAPI 服务跑在随机本地端口，打开原生窗口，不再弹浏览器标签、不再需要常驻 cmd 窗口；`91Fetch.exe`（约 70 MB，无控制台）双击即可用
+- 「数据跟着 exe 走」：数据目录是 exe 所在目录——把 exe 放在项目根目录就沿用现有的 `site.json` 与 `downloads/`；放到新目录会自动生成 `site.json`，首次运行即可独立使用
+- `启动.cmd` / `launcher.py` 也改为打开桌面窗口（原来打开浏览器）；`91fetch-web` 与 `python -m viewkey_batch.web` 仍保留，方便开发调试
+- **未下载视频点击封面/卡片直接在线播放**：新增 `/api/play` 判断「本地已下载还是在线」；已下载播本地文件，未下载先解析流地址再在同一个弹窗里播放；弹窗内显示「正在解析在线播放地址…」以及失败原因
+- 在线播放走本机代理：`/api/stream` 透传 mp4 直链的 `Range`（可拖动进度条）；m3u8 自动改写成 `/api/hls` 代理（分片、子列表、AES 密钥都走本机代理和 Cookie/Referer），`/api/hls` 带域名白名单防止被当成任意 URL 代理
+- 内置 hls.js（`static/vendor/hls.min.js`，Apache-2.0），WebView2/Chrome 内核也能播放 91pinse 系的 HLS 流
+- **修复 7 条失败重试的报错**：这些页面实际在提示「最新视频仅限登录用户观看，游客可以观看 10 天前的视频」，页面里本来就没有播放源；现在会明确提示「该视频仅限登录用户观看，请先在设置中心登录账号或粘贴 Cookie 后重试」，不再误报「页面结构变化/规则不匹配」
+- 依赖新增 `pywebview`；PyInstaller 打包命令写进 README（收集 webview / yt_dlp / imageio-ffmpeg）
+
 ## 1.2.0
 
 这一版解决三个使用问题：视频目录能直接播放已下载的视频、封面能看到下载状态、下载流程不再「报错但文件其实已下完，重启才变已完成」。

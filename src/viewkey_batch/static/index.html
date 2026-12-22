@@ -7,9 +7,10 @@
   <script>
     document.documentElement.dataset.theme = localStorage.getItem("viewkey-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=39">
+  <link rel="stylesheet" href="/static/styles.css?v=40">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
-  <script src="/static/app.js?v=39" defer></script>
+  <script src="/static/vendor/hls.min.js?v=1" defer></script>
+  <script src="/static/app.js?v=40" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -253,6 +254,7 @@
         <button class="icon-button" id="playerCloseButton" type="button" title="关闭播放器"><i data-lucide="x"></i></button>
       </div>
       <video id="playerVideo" controls playsinline preload="metadata"></video>
+      <p id="playerHint" class="player-hint hidden"></p>
     </div>
   </div>
 

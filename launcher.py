@@ -38,7 +38,7 @@ def ensure_runtime() -> None:
         run([str(PYTHON), "-m", "pip", "install", "--upgrade", "pip"])
         run([str(PYTHON), "-m", "pip", "install", "-e", str(ROOT)])
     try:
-        run([str(PYTHON), "-c", "import fastapi, uvicorn, viewkey_batch"], quiet=True)
+        run([str(PYTHON), "-c", "import fastapi, uvicorn, webview, viewkey_batch"], quiet=True)
     except subprocess.CalledProcessError:
         run([str(PYTHON), "-m", "pip", "install", "-e", str(ROOT)])
     site_config = ROOT / "site.json"
@@ -52,8 +52,8 @@ def main() -> int:
         if os.getenv("VIEWKEY_LAUNCHER_CHECK") == "1":
             print(f"91Fetch path check passed: {ROOT}")
             return 0
-        print("Starting 91Fetch. The web interface will open automatically...")
-        return subprocess.call([str(PYTHON), "-m", "viewkey_batch.web"], cwd=ROOT, env=os.environ.copy())
+        print("Starting 91Fetch desktop window...")
+        return subprocess.call([str(PYTHON), "-m", "viewkey_batch.desktop"], cwd=ROOT, env=os.environ.copy())
     except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"91Fetch failed to start: {exc}", file=sys.stderr)
         return 1

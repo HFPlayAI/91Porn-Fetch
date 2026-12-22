@@ -107,6 +107,22 @@ def is_generic_page_title(title: str, config: SiteConfig) -> bool:
     return bool(host) and value in {host, brand}
 
 
+LOGIN_REQUIRED_MARKERS = (
+    "仅限登录用户观看",
+    "僅限登錄用戶觀看",
+    "仅限登录用户",
+    "僅限登錄用戶",
+    "游客可以观看 10 天前的视频",
+    "遊客可以觀看 10 天前的視頻",
+)
+
+
+def requires_login(html: str) -> bool:
+    """页面是否在提示「仅限登录用户观看」（游客只能看 10 天前的视频）。"""
+    text = html or ""
+    return any(marker in text for marker in LOGIN_REQUIRED_MARKERS)
+
+
 def viewkey_from_url(url: str, config: SiteConfig | None = None) -> str:
     """从视频页地址里取出视频 ID。
 

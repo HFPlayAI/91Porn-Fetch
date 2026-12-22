@@ -16,3 +16,6 @@ state.json
 site.json
 .env
 .workbuddy/
+build/
+dist/
+/91Fetch.exe

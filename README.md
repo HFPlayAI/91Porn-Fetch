@@ -27,7 +27,7 @@
 - 全站搜索：按标题、用户名搜索整站内容，也可直接粘贴视频 ID 或视频页地址定位单个视频
 - 列表结果本机缓存（首页 5 分钟、翻页 30 分钟）并自动预取下一页，滚动到底无缝加载，切分类不再重复请求站点
 - 标题、封面、作者、时长、播放量和 viewkey 展示
-- 视频目录里点击已下载的视频卡片即可弹出本地播放器播放（支持拖动进度条）；封面会显示「已下载 / 下载中 xx% / 等待下载 / 已暂停」，下载完成后弹出提示
+- 视频目录里点击任意视频卡片即可弹出播放器：已下载的播放本地文件，未下载的直接在线播放（mp4 透传 Range，HLS 走本机代理，支持拖动进度条）；封面会显示「已下载 / 下载中 xx% / 等待下载 / 已暂停」，下载完成后弹出提示
 - 单选、全选和批量加入下载，下载队列支持继续追加
 - `.m3u8` / `.mp4` 解析，HLS 分片并发、重试和断点续传
 - 下载管理汇总条按「全部任务 / 正在下载 / 等待中 / 已暂停 / 已完成 / 失败 / 已占空间」统计，支持选择、重试和删除任务；每条任务下方固定显示「文件大小 · 视频时长 · 下载速度」，下载中显示「已下载 / 总大小」
@@ -47,22 +47,30 @@
 
 ## Windows 一键启动
 
-需要 Windows 10/11 和 Python 3.11 或更高版本。下载 Release 压缩包并解压后，双击 `启动.cmd`。首次运行会自动创建 `.venv`、安装依赖、生成 `site.json`、启动本地服务并打开网页。
+**桌面版（推荐）**：双击项目根目录的 `91Fetch.exe`，打开原生桌面窗口（使用 Windows 自带的 WebView2 内核），没有浏览器标签页，也没有命令行窗口。数据目录就是 exe 所在目录：放在项目根目录时沿用现有的 `site.json` 和 `downloads/`；放到空目录则首次运行自动生成 `site.json`，可以独立运行。
 
-默认数据保存在 `downloads/`，视频保存在 `downloads/videos/`。可在网页设置中心修改视频目录和归档方式。
+重新打包 exe（先安装 `pyinstaller`）：
 
-程序只在本机提供网页服务，默认监听 `127.0.0.1:8765`；下载任务、目录设置和已下载识别记录保存在本地数据目录中。升级程序时请保留 `downloads/`，其中包含任务状态和本地索引。
+```powershell
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name 91Fetch --paths src `
+  --add-data "src/viewkey_batch/static;viewkey_batch/static" --add-data "site.example.json;." `
+  --collect-all webview --collect-all yt_dlp --collect-all imageio_ffmpeg --collect-submodules uvicorn `
+  src/viewkey_batch/desktop.py
+```
 
-手动启动：
+产物在 `dist/91Fetch.exe`，复制到任意目录即可双击运行。
+
+开发模式（需要 Windows 10/11 + Python 3.11 或更高版本）：`启动.cmd` 会自动创建 `.venv`、安装依赖并打开桌面窗口；也可以手动：
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[test]"
 Copy-Item site.example.json site.json
-.\.venv\Scripts\python.exe -m viewkey_batch.web
+.\.venv\Scripts\python.exe -m viewkey_batch.desktop   # 桌面窗口
+.\.venv\Scripts\python.exe -m viewkey_batch.web       # 本地网页模式（开发调试用）
 ```
 
-默认地址为 `http://127.0.0.1:8765`；端口被占用时会自动选择后续可用端口。
+默认数据保存在 `downloads/`，视频保存在 `downloads/videos/`。可在设置中心修改视频目录和归档方式。升级程序时请保留 `downloads/`，其中包含任务状态和本地索引。
 
 ## 站点配置与请求限制
 

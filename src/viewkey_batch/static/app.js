@@ -45,6 +45,9 @@ const state = {
   lastErrorAt: 0,
   downloadsReady: false,
   completedNotified: new Set(),
+  playerSeq: 0,
+  playerKind: "",
+  hlsPlayer: null,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -262,35 +265,92 @@ function render(animate = false) {
   if (window.lucide) lucide.createIcons();
 }
 
-function openPlayer(key) {
-  const video = state.videos.find(entry => videoKey(entry) === key);
-  const status = state.statuses[key];
-  const downloaded = state.downloadedKeys.has(key) || status?.state === "completed";
-  if (!downloaded) {
-    if (status?.state === "downloading" || status?.state === "queued") {
-      toast("视频还在下载中，下载完成后即可点击播放");
+function showPlayerHint(message, error = false) {
+  const hint = $("#playerHint");
+  if (!hint) return;
+  hint.textContent = message || "";
+  hint.classList.toggle("hidden", !message);
+  hint.classList.toggle("error", Boolean(error));
+}
+
+function destroyHlsPlayer() {
+  if (!state.hlsPlayer) return;
+  try { state.hlsPlayer.destroy(); } catch (_) { /* already gone */ }
+  state.hlsPlayer = null;
+}
+
+function playInPlayer(src, kind) {
+  const player = $("#playerVideo");
+  if (!player) return;
+  destroyHlsPlayer();
+  state.playerKind = kind;
+  if (kind === "hls") {
+    if (window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({enableWorker: true});
+      state.hlsPlayer = hls;
+      hls.on(window.Hls.Events.ERROR, (_event, data) => {
+        if (data && data.fatal) showPlayerHint("在线播放失败：视频分片加载出错，请检查代理节点后重试", true);
+      });
+      hls.loadSource(src);
+      hls.attachMedia(player);
+    } else if (player.canPlayType("application/vnd.apple.mpegurl")) {
+      player.src = src;
     } else {
-      toast("这个视频还没有下载，下载完成后可在目录里点击播放");
+      showPlayerHint("当前内核不支持 HLS 在线播放，请下载后播放", true);
+      return;
     }
-    return;
+  } else {
+    player.src = src;
   }
+  const attempt = player.play();
+  if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+}
+
+async function openPlayer(key) {
   const modal = $("#playerModal");
   const player = $("#playerVideo");
   if (!modal || !player) return;
-  $("#playerTitle").textContent = video?.title || key;
+  const entry = state.videos.find(video => videoKey(video) === key);
+  state.playerSeq += 1;
+  const seq = state.playerSeq;
+  destroyHlsPlayer();
+  state.playerKind = "";
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  $("#playerTitle").textContent = entry?.title || key;
   modal.classList.remove("hidden");
   document.body.classList.add("player-open");
-  player.src = `/api/media?key=${encodeURIComponent(key)}`;
-  const attempt = player.play();
-  if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+  const downloaded = state.downloadedKeys.has(key) || state.statuses[key]?.state === "completed";
+  if (downloaded) {
+    showPlayerHint("");
+    playInPlayer(`/api/media?key=${encodeURIComponent(key)}`, "local");
+    return;
+  }
+  showPlayerHint("正在解析在线播放地址…");
+  let info;
+  try {
+    info = await api(`/api/play?key=${encodeURIComponent(key)}`);
+  } catch (error) {
+    if (seq === state.playerSeq && !modal.classList.contains("hidden")) {
+      showPlayerHint(error.message || "在线播放地址解析失败", true);
+    }
+    return;
+  }
+  if (seq !== state.playerSeq || modal.classList.contains("hidden")) return;
+  showPlayerHint("");
+  playInPlayer(info.src, info.kind);
 }
 
 function closePlayer() {
   const modal = $("#playerModal");
   const player = $("#playerVideo");
-  if (!modal || modal.classList.contains("hidden")) return;
-  modal.classList.add("hidden");
+  state.playerSeq += 1;
+  state.playerKind = "";
+  if (modal) modal.classList.add("hidden");
   document.body.classList.remove("player-open");
+  destroyHlsPlayer();
+  showPlayerHint("");
   if (player) {
     player.pause();
     player.removeAttribute("src");
@@ -1215,7 +1275,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (event.target.closest("[data-player-close]") || event.target.id === "playerModal") closePlayer();
   });
   $("#playerVideo").addEventListener("error", () => {
-    if ($("#playerVideo").getAttribute("src")) toast("视频文件无法播放，可能已被移动或删除", true);
+    const player = $("#playerVideo");
+    if (!state.playerKind) return;
+    if (state.playerKind === "local") {
+      showPlayerHint("本地视频文件无法播放，可能已被移动或删除", true);
+    } else {
+      showPlayerHint("在线播放加载失败：请检查代理节点、账号登录状态，或稍后重试", true);
+    }
   });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !$("#playerModal").classList.contains("hidden")) closePlayer();

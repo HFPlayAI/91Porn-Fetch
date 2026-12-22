@@ -10,10 +10,15 @@ import httpx
 
 from .http import RateLimitedClient
 from .models import SiteConfig, VideoItem
-from .parser import parse_listing, parse_video_page
+from .parser import parse_listing, parse_video_page, requires_login
 
 
 log = logging.getLogger(__name__)
+
+LOGIN_REQUIRED_HINT = (
+    "该视频仅限登录用户观看（游客只能观看 10 天前的视频），"
+    "请先在设置中心登录账号或粘贴 Cookie 后重试"
+)
 
 
 def with_page(url: str, param: str, page: int) -> str:
@@ -82,6 +87,8 @@ class Crawler:
         response.raise_for_status()
         item = parse_video_page(response.text, str(response.url), item, self.config)
         if not item.stream_url:
+            if requires_login(response.text):
+                raise RuntimeError(LOGIN_REQUIRED_HINT)
             item = self.resolve_stream(item)
         return item
 

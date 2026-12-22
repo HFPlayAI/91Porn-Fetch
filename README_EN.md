@@ -27,7 +27,7 @@ Both editions share the site parser and download core, but their data directorie
 - Site-wide search by title or username, or paste a viewkey / video URL to open one video directly
 - Cache listing pages locally (first page 5 min, deeper pages 30 min) and prefetch the next page; scrolling to the bottom loads more seamlessly
 - Display titles, thumbnails, authors, durations, view counts, and viewkeys
-- Click any downloaded video card in the catalog to play the local file in a popup player (with seek support); covers show "downloaded / downloading xx% / queued / paused", and a toast appears when a download finishes
+- Click any video card in the catalog to open the popup player: downloaded files play locally and everything else streams online (proxied MP4 with Range, proxied HLS, with seek support); covers show "downloaded / downloading xx% / queued / paused", and a toast appears when a download finishes
 - Select one or all videos and keep browsing after adding downloads
 - Queue additional downloads while another batch is running
 - Resolve `.m3u8` and `.mp4` streams with concurrent HLS fragments, retries, and resume support
@@ -47,22 +47,30 @@ Both editions share the site parser and download core, but their data directorie
 
 ## Windows Quick Start
 
-Windows 10/11 and Python 3.11 or newer are required. Download and extract the Release archive, then double-click `启动.cmd`. On first run it creates `.venv`, installs dependencies, generates `site.json`, starts the local service, and opens the web interface.
+**Desktop app (recommended)**: double-click `91Fetch.exe` in the project folder to open a native window (Windows WebView2 runtime) — no browser tab, no console window. Data lives next to the exe: an exe in the project root reuses the existing `site.json` and `downloads/`; an exe in an empty folder creates `site.json` on first run and runs standalone.
 
-Application data is stored in `downloads/` by default, with videos in `downloads/videos/`. The video directory and archive layout can be changed in Settings.
+Rebuild the exe (install `pyinstaller` first):
 
-The application serves its web interface locally and listens on `127.0.0.1:8765` by default. Keep the `downloads/` directory when upgrading because it contains task state and the local downloaded-file index.
+```powershell
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name 91Fetch --paths src `
+  --add-data "src/viewkey_batch/static;viewkey_batch/static" --add-data "site.example.json;." `
+  --collect-all webview --collect-all yt_dlp --collect-all imageio_ffmpeg --collect-submodules uvicorn `
+  src/viewkey_batch/desktop.py
+```
 
-Manual startup:
+The build lands in `dist/91Fetch.exe` and runs from any folder.
+
+Development mode (Windows 10/11 + Python 3.11 or newer): `启动.cmd` creates `.venv`, installs dependencies and opens the desktop window; or manually:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[test]"
 Copy-Item site.example.json site.json
-.\.venv\Scripts\python.exe -m viewkey_batch.web
+.\.venv\Scripts\python.exe -m viewkey_batch.desktop   # desktop window
+.\.venv\Scripts\python.exe -m viewkey_batch.web       # local web mode (development)
 ```
 
-The default address is `http://127.0.0.1:8765`. The application selects the next available local port when 8765 is occupied.
+Application data is stored in `downloads/` by default, with videos in `downloads/videos/`. The video directory and archive layout can be changed in Settings. Keep `downloads/` when upgrading.
 
 ## Site Configuration and Rate Limits
 

@@ -382,3 +382,5 @@ body.player-open { overflow: hidden; }
 .player-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .player-header strong { font-size: 13px; overflow-wrap: anywhere; }
 .player-dialog video { width: 100%; max-height: calc(100vh - 160px); background: #000; border-radius: 4px; display: block; }
+.player-hint { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.player-hint.error { color: var(--danger); }

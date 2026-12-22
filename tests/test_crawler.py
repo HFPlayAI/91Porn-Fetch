@@ -1,5 +1,6 @@
 import httpx
 import respx
+import pytest
 
 from viewkey_batch.crawler import Crawler, to_hd_url
 from viewkey_batch.http import RateLimitedClient
@@ -62,6 +63,26 @@ def test_resolve_prefer_hd_falls_back_when_hd_page_has_no_stream():
         )
     assert item.stream_url.endswith("123.mp4")
     assert normal_route.call_count == 1
+
+
+@respx.mock
+def test_resolve_reports_login_required_page():
+    """「最新视频仅限登录用户观看」页面没有播放源：要提示登录，而不是说规则失效。"""
+    respx.get("https://example.test/view_video.php?viewkey=abc").mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                "<html><body><h4 class='login_register_header'>标题: 测试</h4>"
+                "<b>最新视频仅限登录用户观看，请登录或免费注册后观看。游客可以观看 10 天前的视频。</b>"
+                "</body></html>"
+            ),
+        )
+    )
+    with RateLimitedClient(fast_config(), {}) as client:
+        with pytest.raises(RuntimeError, match="仅限登录用户观看"):
+            Crawler(client, fast_config()).resolve(
+                VideoItem("https://example.test/view_video.php?viewkey=abc", "abc")
+            )
 
 
 @respx.mock

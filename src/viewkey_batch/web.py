@@ -22,7 +22,7 @@ import httpx
 
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import uvicorn
@@ -435,7 +435,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 async def disable_local_cache(request: Request, call_next):
     response = await call_next(request)
     # 本地视频播放要走浏览器缓存与 Range 拖动，不能被 no-store 掐掉
-    if request.url.path != "/api/media":
+    if request.url.path not in {"/api/media", "/api/stream", "/api/hls"}:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
     return response
@@ -1716,6 +1716,139 @@ def media(key: str) -> FileResponse:
     return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})
 
 
+def _is_hls_url(url: str) -> bool:
+    return ".m3u8" in (url or "").lower()
+
+
+def resolve_playable_stream(key: str) -> tuple[VideoItem, str]:
+    """取得在线播放用的直链：签名新鲜就直接复用，否则回源解析并记下最新地址。"""
+    config = SiteConfig.load(CONFIG_PATH)
+    settings = settings_store.snapshot()
+    with store.lock:
+        item = store.videos.get(key)
+    if item is None:
+        raise HTTPException(404, "这个视频不在当前目录里，请重新采集后再试")
+    if item_stream_fresh(item):
+        _allow_hls_host(key, item.stream_url)
+        return item, item.stream_url
+    with build_client(config, app_cookies(), app_proxy()) as client:
+        crawler = Crawler(client, config)
+        item = refresh_page_url(item, config, client)
+        try:
+            fresh = crawler.resolve(item, prefer_hd=settings.prefer_hd)
+        except (httpx.HTTPError, RuntimeError) as exc:
+            raise HTTPException(502, describe_site_error(exc)) from exc
+        if not fresh.stream_url:
+            raise HTTPException(
+                502,
+                f"{fresh.viewkey} 未解析出视频直链（stream_url 为空）：站点页面结构可能已变化或抓取规则不匹配",
+            )
+        fresh.page_url = align_to_site(fresh.page_url, config)
+        store.add(fresh)
+        store.save()
+        _allow_hls_host(key, fresh.stream_url)
+        return fresh, fresh.stream_url
+
+
+@app.get("/api/play")
+def play_info(key: str) -> dict:
+    """点击目录里的视频时调用：本地有完整文件返回本地地址，否则解析在线流地址。"""
+    wanted = (key or "").strip()
+    if not wanted:
+        raise HTTPException(400, "缺少视频标识")
+    local = scan_media_files().get(wanted)
+    if local is not None:
+        valid, _ = validate_media_file(local)
+        if valid:
+            return {"kind": "local", "src": f"/api/media?key={quote(wanted, safe='')}"}
+    _, stream_url = resolve_playable_stream(wanted)
+    kind = "hls" if _is_hls_url(stream_url) else "mp4"
+    return {"kind": kind, "src": f"/api/stream?key={quote(wanted, safe='')}"}
+
+
+@app.get("/api/stream")
+def stream_media(key: str, request: Request) -> Response:
+    """在线播放入口：mp4 直链透传（支持 Range），m3u8 改写成分片代理地址。"""
+    wanted = (key or "").strip()
+    if not wanted:
+        raise HTTPException(400, "缺少视频标识")
+    item, url = resolve_playable_stream(wanted)
+    config = SiteConfig.load(CONFIG_PATH)
+    proxy = app_proxy()
+    if _is_hls_url(url):
+        try:
+            with make_httpx_client(config, app_cookies(), proxy) as client:
+                upstream = client.get(url, headers={"Referer": item.page_url})
+                upstream.raise_for_status()
+                playlist = upstream.text
+        except httpx.HTTPError as exc:
+            raise HTTPException(502, describe_site_error(exc)) from exc
+        rewritten = _rewrite_hls_playlist(playlist, url, wanted)
+        return Response(
+            content=rewritten,
+            media_type="application/vnd.apple.mpegurl",
+            headers={"Cache-Control": "no-store"},
+        )
+    return _proxy_media_request(config, url, item.page_url, request.headers.get("range"), "video/mp4")
+
+
+@app.get("/api/hls")
+def hls_resource(key: str, u: str, request: Request) -> Response:
+    """HLS 分片/子播放列表/密钥代理：只允许当前视频流里出现过的域名。"""
+    wanted = (key or "").strip()
+    target = (u or "").strip()
+    if not wanted or not target:
+        raise HTTPException(400, "缺少视频标识或资源地址")
+    parsed = urlparse(target)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or not host:
+        raise HTTPException(400, "视频资源地址无效")
+    if not _hls_host_allowed(wanted, host):
+        raise HTTPException(403, "该视频资源地址不在允许范围内")
+    with store.lock:
+        item = store.videos.get(wanted)
+    if item is None:
+        raise HTTPException(404, "这个视频不在当前目录里")
+    config = SiteConfig.load(CONFIG_PATH)
+    headers = {"Referer": item.page_url}
+    if request.headers.get("range"):
+        headers["Range"] = request.headers["range"]
+    try:
+        client = make_httpx_client(config, app_cookies(), app_proxy())
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    client.timeout = httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0)
+    try:
+        upstream = client.send(client.build_request("GET", target, headers=headers), stream=True)
+    except httpx.HTTPError as exc:
+        client.close()
+        raise HTTPException(502, describe_site_error(exc)) from exc
+    if upstream.status_code not in (200, 206):
+        status = upstream.status_code
+        upstream.close()
+        client.close()
+        raise HTTPException(502, f"视频分片返回 HTTP {status}")
+    content_type = (upstream.headers.get("content-type") or "").split(";")[0].strip().lower()
+    is_playlist = target.split("?", 1)[0].lower().endswith(".m3u8") or content_type in {
+        "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl",
+    }
+    if is_playlist:
+        try:
+            playlist = upstream.read().decode("utf-8", errors="replace")
+        finally:
+            upstream.close()
+            client.close()
+        rewritten = _rewrite_hls_playlist(playlist, target, wanted)
+        return Response(
+            content=rewritten,
+            media_type="application/vnd.apple.mpegurl",
+            headers={"Cache-Control": "no-store"},
+        )
+    if content_type in {"", "application/octet-stream", "binary/octet-stream"}:
+        content_type = MEDIA_CONTENT_TYPES.get(Path(urlparse(target).path).suffix.lower(), "application/octet-stream")
+    return _streaming_response(client, upstream, content_type)
+
+
 def _file_size(path: Path | None) -> int:
     try:
         return path.stat().st_size if path else 0
@@ -1845,6 +1978,101 @@ def repair_misnamed_media() -> int:
         renamed += 1
         log.info("修正历史下载文件名：%s → %s", path.name, target.name)
     return renamed
+
+
+_hls_hosts: dict[str, set[str]] = {}
+_hls_hosts_lock = Lock()
+_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
+
+
+def _allow_hls_host(key: str, url: str) -> None:
+    host = (urlparse(url).hostname or "").lower()
+    if not host:
+        return
+    with _hls_hosts_lock:
+        _hls_hosts.setdefault(key, set()).add(host)
+
+
+def _hls_host_allowed(key: str, host: str) -> bool:
+    with _hls_hosts_lock:
+        return host in _hls_hosts.get(key, set())
+
+
+def _hls_proxy_url(key: str, absolute: str) -> str:
+    return f"/api/hls?key={quote(key, safe='')}&u={quote(absolute, safe='')}"
+
+
+def _rewrite_hls_playlist(playlist: str, base_url: str, key: str) -> str:
+    """把 m3u8 里的分片/子列表/密钥地址全部改写成走本机代理的地址。"""
+    lines: list[str] = []
+    for raw_line in playlist.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            def replace_uri(match: re.Match[str]) -> str:
+                absolute = urljoin(base_url, match.group(1))
+                _allow_hls_host(key, absolute)
+                return f'URI="{_hls_proxy_url(key, absolute)}"'
+
+            lines.append(_URI_ATTR_RE.sub(replace_uri, raw_line))
+            continue
+        absolute = urljoin(base_url, line)
+        _allow_hls_host(key, absolute)
+        lines.append(_hls_proxy_url(key, absolute))
+    return "\n".join(lines) + "\n"
+
+
+def _streaming_response(client: httpx.Client, upstream: httpx.Response, media_type: str) -> StreamingResponse:
+    """把上游流式响应连同 Range 相关头返回给浏览器，读完/断开时关闭连接。"""
+    response_headers: dict[str, str] = {}
+    for name in ("content-length", "content-range", "accept-ranges", "last-modified", "etag"):
+        value = upstream.headers.get(name)
+        if value:
+            response_headers[name] = value
+    response_headers.setdefault("accept-ranges", "bytes")
+
+    def body():
+        try:
+            yield from upstream.iter_bytes(chunk_size=256 * 1024)
+        finally:
+            upstream.close()
+            client.close()
+
+    return StreamingResponse(
+        body(),
+        status_code=upstream.status_code,
+        media_type=media_type,
+        headers=response_headers,
+    )
+
+
+def _proxy_media_request(
+    config: SiteConfig, target_url: str, referer: str, range_header: str | None, default_media_type: str
+) -> Response:
+    headers = {"Referer": referer}
+    if range_header:
+        headers["Range"] = range_header
+    try:
+        client = make_httpx_client(config, app_cookies(), app_proxy())
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    client.timeout = httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0)
+    try:
+        upstream = client.send(client.build_request("GET", target_url, headers=headers), stream=True)
+    except httpx.HTTPError as exc:
+        client.close()
+        raise HTTPException(502, describe_site_error(exc)) from exc
+    if upstream.status_code not in (200, 206):
+        status = upstream.status_code
+        upstream.close()
+        client.close()
+        raise HTTPException(502, f"视频源返回 HTTP {status}")
+    content_type = (upstream.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if content_type in {"", "application/octet-stream", "binary/octet-stream"}:
+        # 不少 CDN 对 .mp4 也只回 octet-stream；浏览器 <video> 要 video/mp4 才肯播放
+        content_type = default_media_type
+    return _streaming_response(client, upstream, content_type)
 
 
 @app.post("/api/crawl")

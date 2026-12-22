@@ -20,7 +20,7 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=39" in response.text
+    assert "app.js?v=40" in response.text
     assert "账号安全" not in response.text
     assert "定时下载" not in response.text
 
@@ -865,6 +865,114 @@ def test_media_route_serves_local_video_with_range(tmp_path, monkeypatch):
 
     assert client.get("/api/media", params={"key": "missing"}).status_code == 404
     assert client.get("/api/media", params={"key": "../abc123"}).status_code == 404
+
+
+def test_play_info_returns_local_when_file_downloaded(tmp_path, monkeypatch):
+    _queued_store(tmp_path, monkeypatch, ["a"])
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    (video_dir / "标题 [a].mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 70000)
+
+    payload = client.get("/api/play", params={"key": "a"}).json()
+
+    assert payload == {"kind": "local", "src": "/api/media?key=a"}
+
+
+def test_play_info_returns_online_stream_when_missing(tmp_path, monkeypatch):
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    monkeypatch.setattr(web, "get_video_dir", lambda: tmp_path / "videos")
+    item = isolated.videos["a"]
+    monkeypatch.setattr(web, "resolve_playable_stream", lambda key: (item, "https://cdn.test/a.mp4?e=1"))
+
+    payload = client.get("/api/play", params={"key": "a"}).json()
+
+    assert payload["kind"] == "mp4"
+    assert payload["src"] == "/api/stream?key=a"
+
+
+class _FakeUpstream:
+    def __init__(self):
+        self.status_code = 206
+        self.headers = {
+            "content-type": "application/octet-stream",
+            "content-length": "5",
+            "content-range": "bytes 0-4/100",
+            "accept-ranges": "bytes",
+        }
+        self.closed = False
+
+    def iter_bytes(self, chunk_size=0):
+        yield b"hello"
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeStreamClient:
+    def __init__(self):
+        self.upstream = _FakeUpstream()
+        self.sent: list[dict] = []
+        self.closed = False
+        self.timeout = None
+
+    def build_request(self, method, url, headers=None):
+        return {"method": method, "url": url, "headers": dict(headers or {})}
+
+    def send(self, request, stream=False):
+        self.sent.append(request)
+        return self.upstream
+
+    def close(self):
+        self.closed = True
+
+
+def test_stream_proxies_range_request_to_cdn(tmp_path, monkeypatch):
+    fake = _FakeStreamClient()
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    item = isolated.videos["a"]
+    monkeypatch.setattr(web, "resolve_playable_stream", lambda key: (item, "https://cdn.test/a.mp4"))
+    monkeypatch.setattr(web, "make_httpx_client", lambda *a, **k: fake)
+    monkeypatch.setattr(web, "app_cookies", lambda: {})
+    monkeypatch.setattr(web, "app_proxy", lambda: "")
+
+    response = client.get("/api/stream", params={"key": "a"}, headers={"Range": "bytes=0-4"})
+
+    assert response.status_code == 206
+    assert response.content == b"hello"
+    assert response.headers["content-type"].startswith("video/mp4")
+    assert response.headers["content-range"] == "bytes 0-4/100"
+    assert fake.sent[0]["headers"]["Range"] == "bytes=" + "0-4"
+    assert fake.sent[0]["headers"]["Referer"] == item.page_url
+    assert fake.closed and fake.upstream.closed
+
+
+def test_rewrite_hls_playlist_proxies_segments_and_keys():
+    web._hls_hosts.pop("k1", None)
+    playlist = "\n".join([
+        "#EXTM3U",
+        '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
+        "#EXTINF:10,",
+        "seg1.ts",
+        "#EXT-X-STREAM-INF:BANDWIDTH=1000",
+        "sub/index.m3u8",
+    ])
+
+    rewritten = web._rewrite_hls_playlist(playlist, "https://cdn.test/hls/master.m3u8", "k1")
+    lines = rewritten.splitlines()
+
+    assert lines[0] == "#EXTM3U"
+    assert 'URI="/api/hls?key=k1&u=https%3A%2F%2Fcdn.test%2Fhls%2Fkey.bin"' in lines[1]
+    assert lines[3] == "/api/hls?key=k1&u=https%3A%2F%2Fcdn.test%2Fhls%2Fseg1.ts"
+    assert lines[5] == "/api/hls?key=k1&u=https%3A%2F%2Fcdn.test%2Fhls%2Fsub%2Findex.m3u8"
+    assert web._hls_host_allowed("k1", "cdn.test")
+    web._hls_hosts.pop("k1", None)
+
+
+def test_hls_resource_rejects_unlisted_host():
+    web._hls_hosts.pop("k2", None)
+    response = client.get("/api/hls", params={"key": "k2", "u": "https://evil.test/a.ts"})
+    assert response.status_code == 403
 
 
 def test_collect_downloads_promotes_failed_task_when_file_is_complete(tmp_path, monkeypatch):
