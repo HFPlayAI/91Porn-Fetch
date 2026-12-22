@@ -392,3 +392,17 @@ body.player-open { overflow: hidden; }
 .context-menu-item:hover:not(:disabled) { background: var(--accent-soft); }
 .context-menu-item:disabled { opacity: .45; cursor: default; }
 .context-menu-item svg { width: 14px; height: 14px; }
+
+/* 登录滑块验证 */
+.slider-captcha { display: grid; gap: 8px; width: 322px; max-width: 100%; }
+.slider-stage { position: relative; width: 320px; max-width: 100%; height: 160px; overflow: hidden; border-radius: 4px; background: var(--thumb-bg); }
+.slider-stage img { position: absolute; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+#sliderBg { left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+#sliderPiece { left: 0; top: 0; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
+.slider-bar { position: relative; width: 320px; max-width: 100%; height: 40px; border-radius: 20px; border: 1px solid var(--control-line); background: var(--tab-bg); overflow: hidden; }
+.slider-tip { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; color: var(--muted); pointer-events: none; }
+.slider-knob { position: absolute; top: 0; left: 0; width: 52px; height: 40px; display: grid; place-items: center; border-radius: 20px; background: #1f6feb; color: #fff; font-size: 16px; cursor: grab; touch-action: none; user-select: none; }
+.slider-knob.passed { background: var(--accent); cursor: default; }
+.slider-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; font-size: 11px; color: var(--muted); }
+.slider-meta .ghost-button { padding: 3px 8px; font-size: 11px; }
+#sliderMessage.ok { color: var(--accent); font-weight: 700; }

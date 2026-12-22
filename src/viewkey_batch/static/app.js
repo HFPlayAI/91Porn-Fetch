@@ -50,6 +50,9 @@ const state = {
   hlsPlayer: null,
   hintTimer: null,
   contextKey: "",
+  slider: null,
+  sliderCur: 0,
+  sliderPassed: false,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -758,7 +761,7 @@ function updateAccountStatus(data) {
   if (!node) return;
   if (data.logged_in === true) node.textContent = `已登录（${data.cookie_count || 0} 条 Cookie）`;
   else if (data.has_cookies) node.textContent = `已保存 ${data.cookie_count} 条 Cookie，未验证是否有效，可点击「检测登录状态」`;
-  else node.textContent = "未登录。VIP 高清视频需要登录后才能下载";
+  else node.textContent = "未登录。10 天内的最新视频需要登录后才能在线播放/下载";
 }
 
 async function loadAccount() {
@@ -767,25 +770,154 @@ async function loadAccount() {
   } catch (_) { /* 状态获取失败不打断页面 */ }
 }
 
+function sliderGeometry() {
+  const data = state.slider || {};
+  const bar = $("#sliderBar");
+  return {
+    maxX: Math.max(1, Number(data.w || 320) - Number(data.p || 60)),
+    bw: Math.max(1, (bar?.clientWidth || 320) - 52),
+  };
+}
+
+function sliderSetX(cur) {
+  const data = state.slider;
+  if (!data) return;
+  const {maxX, bw} = sliderGeometry();
+  const value = Math.max(0, Math.min(maxX, cur));
+  state.sliderCur = value;
+  const piece = $("#sliderPiece");
+  const knob = $("#sliderKnob");
+  if (piece) piece.style.left = `${value}px`;
+  if (knob) knob.style.left = `${(value / maxX) * bw}px`;
+}
+
+function sliderDeviceToken() {
+  let gl = "";
+  try {
+    const canvas = document.createElement("canvas");
+    const g = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+    if (g) {
+      const ext = g.getExtension("WEBGL_debug_renderer_info");
+      gl = String(ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
+    } else gl = "none";
+  } catch (_) { gl = "err"; }
+  const info = {
+    gl: gl.replace(/[^\x20-\x7e]/g, "").slice(0, 60),
+    sw: screen.width,
+    sh: screen.height,
+    tz: new Date().getTimezoneOffset(),
+    wd: navigator.webdriver ? 1 : 0,
+    pt: "mouse",
+  };
+  return btoa(JSON.stringify(info)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 async function refreshCaptcha() {
   try {
     const data = await api("/api/account/captcha");
     state.captchaSid = data.sid;
-    $("#captchaImage").src = data.image;
+    state.sliderPassed = false;
+    state.sliderCur = 0;
+    if (data.mode === "slider") {
+      state.slider = data;
+      $("#sliderCaptcha").classList.remove("hidden");
+      $("#imageCaptchaWrap").classList.add("hidden");
+      const stage = $("#sliderStage");
+      stage.style.width = `${data.w}px`;
+      stage.style.height = `${data.h}px`;
+      $("#sliderBg").src = data.bg;
+      $("#sliderBg").style.width = `${data.w}px`;
+      $("#sliderBg").style.height = `${data.h}px`;
+      const piece = $("#sliderPiece");
+      piece.src = data.piece;
+      piece.style.width = `${data.p}px`;
+      piece.style.top = `${data.y}px`;
+      $("#sliderBar").style.width = `${data.w}px`;
+      $("#sliderTip").classList.remove("hidden");
+      $("#sliderMessage").textContent = "";
+      $("#sliderMessage").classList.remove("ok");
+      const knob = $("#sliderKnob");
+      knob.classList.remove("passed");
+      knob.textContent = "→";
+      sliderSetX(0);
+    } else {
+      state.slider = null;
+      $("#sliderCaptcha").classList.add("hidden");
+      $("#imageCaptchaWrap").classList.remove("hidden");
+      $("#captchaImage").src = data.image;
+    }
   } catch (error) { toast(error.message, true); }
+}
+
+function bindSlider() {
+  const knob = $("#sliderKnob");
+  if (!knob) return;
+  const drag = {active: false, startX: 0, startY: 0, t0: 0, track: []};
+  knob.addEventListener("pointerdown", event => {
+    if (!state.slider || state.sliderPassed) return;
+    const {maxX, bw} = sliderGeometry();
+    drag.active = true;
+    drag.startX = event.clientX - (state.sliderCur / maxX) * bw;
+    drag.startY = event.clientY;
+    drag.t0 = Date.now();
+    drag.track = [[0, Math.round(state.sliderCur * 10) / 10, 0]];
+    $("#sliderTip").classList.add("hidden");
+    event.preventDefault();
+  });
+  document.addEventListener("pointermove", event => {
+    if (!drag.active) return;
+    const {maxX, bw} = sliderGeometry();
+    const kx = Math.max(0, Math.min(bw, event.clientX - drag.startX));
+    sliderSetX(kx * maxX / bw);
+    drag.track.push([Date.now() - drag.t0, Math.round(state.sliderCur * 10) / 10, Math.round(event.clientY - drag.startY)]);
+    event.preventDefault();
+  });
+  document.addEventListener("pointerup", async () => {
+    if (!drag.active) return;
+    drag.active = false;
+    if (!state.slider || !state.captchaSid) return;
+    try {
+      const result = await api("/api/account/slider/check", {
+        method: "POST",
+        body: JSON.stringify({
+          sid: state.captchaSid,
+          x: Math.round((state.sliderCur || 0) * 10) / 10,
+          track: drag.track,
+          dv: sliderDeviceToken(),
+        }),
+      });
+      $("#sliderMessage").textContent = result.msg || "";
+      $("#sliderMessage").classList.toggle("ok", Boolean(result.ok));
+      if (result.ok) {
+        state.sliderPassed = true;
+        knob.textContent = "✓";
+        knob.classList.add("passed");
+      } else if (result.again) {
+        setTimeout(refreshCaptcha, 600);
+      } else {
+        sliderSetX(0);
+        $("#sliderTip").classList.remove("hidden");
+      }
+    } catch (error) { toast(error.message, true); }
+  });
+  $("#sliderReload").addEventListener("click", () => { if (!drag.active) refreshCaptcha(); });
 }
 
 function bindAccountControls() {
   $("#captchaImage").addEventListener("click", refreshCaptcha);
+  bindSlider();
   $("#loginButton").addEventListener("click", async () => {
+    const usingSlider = Boolean(state.slider);
     const payload = {
       sid: state.captchaSid,
       username: $("#accountUsername").value.trim(),
       password: $("#accountPassword").value,
-      captcha: $("#accountCaptcha").value.trim(),
+      captcha: usingSlider ? "" : $("#accountCaptcha").value.trim(),
     };
-    if (!payload.sid) { toast("请先等待验证码加载", true); return; }
-    if (!payload.username || !payload.password || !payload.captcha) { toast("请填写用户名、密码和验证码", true); return; }
+    if (!payload.sid) { toast("请先等待人机验证加载", true); return; }
+    if (!payload.username || !payload.password) { toast("请填写用户名和密码", true); return; }
+    if (usingSlider && !state.sliderPassed) { toast("请先拖动滑块完成验证", true); return; }
+    if (!usingSlider && !payload.captcha) { toast("请填写验证码", true); return; }
     try {
       const result = await api("/api/account/login", {method: "POST", body: JSON.stringify(payload)});
       toast(result.message, !result.ok);

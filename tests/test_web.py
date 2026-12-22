@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -20,7 +21,7 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=42" in response.text
+    assert "app.js?v=43" in response.text
     assert "账号安全" not in response.text
     assert "定时下载" not in response.text
 
@@ -1153,6 +1154,101 @@ def test_parse_cookie_text_supports_netscape(tmp_path, monkeypatch):
     assert web.parse_cookie_text(content) == {"session": "TOKEN"}
     assert web.parse_cookie_text("a=1;b=2") == {"a": "1", "b": "2"}
     assert web.parse_cookie_text("") == {}
+
+
+class _LoginFakeResponse:
+    def __init__(self, status_code=200, *, payload=None, text="", content=b"", headers=None):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = text
+        self.content = content
+        self.headers = headers or {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise web.httpx.HTTPStatusError("err", request=None, response=self)
+
+    def json(self):
+        if self._payload is None:
+            raise ValueError("no json")
+        return self._payload
+
+
+class _LoginFakeSession:
+    def __init__(self):
+        self.closed = False
+        self.posts = []
+        self.logged_in = False
+        self.cookies = SimpleNamespace(jar=[SimpleNamespace(
+            domain=".91porn.com", path="/", secure=True, expires=None, name="sid", value="x",
+        )])
+
+    def get(self, url, headers=None):
+        if "slider_captcha.php" in url:
+            return _LoginFakeResponse(payload={
+                "ok": 1, "w": 320, "h": 160, "p": 60, "y": 33,
+                "bg": "data:image/jpeg;base64,BG", "piece": "data:image/png;base64,PC",
+            })
+        if "captcha.php" in url:
+            return _LoginFakeResponse(content=b"PNG", headers={"content-type": "image/png"})
+        if url.endswith("/") and "91porn.com" in url:
+            return _LoginFakeResponse(text="<a>退出</a>" if self.logged_in else "<a>登录</a>")
+        return _LoginFakeResponse(text="<html>login</html>")
+
+    def post(self, url, data=None, headers=None):
+        self.posts.append((url, data, headers))
+        if "slider_captcha" in url:
+            ok = float((data or {}).get("x", 0)) == 148.0
+            return _LoginFakeResponse(payload={"ok": 1 if ok else 0, "msg": "ok" if ok else "miss", "again": 0})
+        if "login.php" in url:
+            self.logged_in = (data or {}).get("password") == "secret"
+            return _LoginFakeResponse(text="<html>done</html>")
+        return _LoginFakeResponse(text="")
+
+    def close(self):
+        self.closed = True
+
+
+def test_account_login_uses_slider_captcha(tmp_path, monkeypatch):
+    """新版登录：滑块验证通过后才能提交账号密码；首页出现「退出」才算登录成功。"""
+    web._login_sessions.clear()
+    monkeypatch.setattr(web, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(web, "COOKIES_PATH", tmp_path / "cookies.txt")
+    fake = _LoginFakeSession()
+    monkeypatch.setattr(web, "build_client", lambda *a, **k: fake)
+    monkeypatch.setattr(web, "app_proxy", lambda: "")
+
+    data = client.get("/api/account/captcha").json()
+    assert data["mode"] == "slider"
+    assert data["w"] == 320 and data["p"] == 60 and data["y"] == 33
+    assert data["bg"].startswith("data:image/jpeg") and data["piece"].startswith("data:image/png")
+    sid = data["sid"]
+
+    not_verified = client.post("/api/account/login", json={
+        "sid": sid, "username": "u", "password": "secret",
+    }).json()
+    assert not_verified["ok"] is False and "滑块" in not_verified["message"]
+
+    bad = client.post("/api/account/slider/check", json={
+        "sid": sid, "x": 10.0, "track": [[0, 0, 0], [100, 10, 0]], "dv": "abc",
+    }).json()
+    assert bad["ok"] is False
+    assert "slider_captcha.php?a=check" in fake.posts[-1][0]
+    assert fake.posts[-1][1]["x"] == "10" and fake.posts[-1][1]["dv"] == "abc"
+
+    good = client.post("/api/account/slider/check", json={
+        "sid": sid, "x": 148.0, "track": [[0, 0, 0], [100, 148, 0]], "dv": "abc",
+    }).json()
+    assert good["ok"] is True
+
+    ok = client.post("/api/account/login", json={
+        "sid": sid, "username": "u", "password": "secret",
+    }).json()
+    assert ok["ok"] is True
+    assert ok["cookie_count"] >= 1
+    assert (tmp_path / "cookies.txt").exists()
+    assert fake.closed
+    web._login_sessions.clear()
 
 
 def test_stream_url_fresh_uses_signature_expiry():

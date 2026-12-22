@@ -293,21 +293,36 @@ class LoginRequest(BaseModel):
     sid: str
     username: str
     password: str
-    captcha: str
+    captcha: str = ""
 
 
-# 浏览器内直接登录站点时使用的临时会话（绑定验证码图片），10 分钟过期
-_login_sessions: dict[str, tuple[float, httpx.Client]] = {}
+class SliderCheckRequest(BaseModel):
+    sid: str
+    x: float
+    track: list
+    dv: str = ""
+
+
+@dataclass
+class LoginSession:
+    created: float
+    client: object
+    slider: bool = False
+    verified: bool = False
+
+
+# 浏览器内直接登录站点时使用的临时会话（绑定验证码），10 分钟过期
+_login_sessions: dict[str, LoginSession] = {}
 _login_sessions_lock = Lock()
 LOGIN_SESSION_TTL_SECONDS = 600.0
 
 
 def _expire_login_sessions() -> None:
     now = time()
-    expired = [sid for sid, (created, _) in _login_sessions.items() if now - created > LOGIN_SESSION_TTL_SECONDS]
+    expired = [sid for sid, entry in _login_sessions.items() if now - entry.created > LOGIN_SESSION_TTL_SECONDS]
     for sid in expired:
-        _, client = _login_sessions.pop(sid)
-        client.close()
+        entry = _login_sessions.pop(sid)
+        entry.client.close()
 
 
 def app_cookies() -> dict[str, str]:
@@ -2381,62 +2396,142 @@ def account_status() -> dict:
 
 @app.get("/api/account/captcha")
 def account_captcha() -> dict:
-    """新建登录会话并返回绑定该会话的验证码图片。"""
+    """新建登录会话：站点用滑块验证码时返回滑块题，老站点回退图片验证码。"""
     config = SiteConfig.load(CONFIG_PATH)
     # 复用带限速和重试的会话客户端：站点时常瞬断 TLS 连接，裸 httpx 单次请求会直接失败
     session = build_client(config, {}, app_proxy())
     try:
         session.get(urljoin(config.base_url, "/login.php"))
-        image = session.get(urljoin(config.base_url, "/captcha.php"))
-        image.raise_for_status()
     except (httpx.HTTPError, RuntimeError):
         session.close()
         raise HTTPException(502, "获取验证码失败，请稍后重试")
+    slider: dict | None = None
+    login_url = urljoin(config.base_url, "/login.php")
+    try:
+        response = session.get(
+            urljoin(config.base_url, f"/slider_captcha.php?a=new&_={int(time() * 1000)}"),
+            headers={"Referer": login_url},
+        )
+        if response.status_code == 200:
+            payload = response.json()
+            if isinstance(payload, dict) and payload.get("ok") and payload.get("bg") and payload.get("piece"):
+                slider = payload
+    except (httpx.HTTPError, ValueError, RuntimeError):
+        slider = None
+    image = None
+    if slider is None:
+        try:
+            image = session.get(urljoin(config.base_url, "/captcha.php"))
+            image.raise_for_status()
+        except (httpx.HTTPError, RuntimeError):
+            session.close()
+            raise HTTPException(502, "获取验证码失败，请稍后重试")
     sid = uuid.uuid4().hex[:12]
     with _login_sessions_lock:
         _expire_login_sessions()
-        _login_sessions[sid] = (time(), session)
+        _login_sessions[sid] = LoginSession(time(), session, slider=slider is not None)
+    if slider is not None:
+        return {
+            "sid": sid,
+            "mode": "slider",
+            "w": int(slider.get("w") or 320),
+            "h": int(slider.get("h") or 160),
+            "p": int(slider.get("p") or 60),
+            "y": int(slider.get("y") or 0),
+            "bg": str(slider.get("bg") or ""),
+            "piece": str(slider.get("piece") or ""),
+        }
     mime = image.headers.get("content-type", "image/png").split(";")[0]
-    return {"sid": sid, "image": f"data:{mime};base64,{base64.b64encode(image.content).decode()}"}
+    return {"sid": sid, "mode": "image", "image": f"data:{mime};base64,{base64.b64encode(image.content).decode()}"}
+
+
+@app.post("/api/account/slider/check")
+def account_slider_check(request: SliderCheckRequest) -> dict:
+    """把用户在滑块上拖出的轨迹提交给站点校验；通过后同一会话才允许登录。"""
+    with _login_sessions_lock:
+        _expire_login_sessions()
+        entry = _login_sessions.get(request.sid)
+    if entry is None:
+        raise HTTPException(400, "验证码会话已过期，请刷新验证码后重试")
+    config = SiteConfig.load(CONFIG_PATH)
+    data = {
+        "x": f"{request.x:g}",
+        "track": json.dumps(request.track, ensure_ascii=False, separators=(",", ":")),
+    }
+    if request.dv:
+        data["dv"] = request.dv
+    try:
+        response = entry.client.post(
+            urljoin(config.base_url, "/slider_captcha.php?a=check"),
+            data=data,
+            headers={"Referer": urljoin(config.base_url, "/login.php")},
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+        raise HTTPException(502, "滑块验证请求失败，请重试") from exc
+    ok = bool(payload.get("ok")) if isinstance(payload, dict) else False
+    if ok:
+        entry.verified = True
+    return {
+        "ok": ok,
+        "msg": str((payload or {}).get("msg") or ("验证通过" if ok else "验证失败，请重试")),
+        "again": bool((payload or {}).get("again")),
+    }
 
 
 @app.post("/api/account/login")
 def account_login(request: LoginRequest) -> dict:
     with _login_sessions_lock:
-        entry = _login_sessions.pop(request.sid, None)
+        _expire_login_sessions()
+        entry = _login_sessions.get(request.sid)
     if entry is None:
         raise HTTPException(400, "验证码会话已过期，请刷新验证码后重试")
-    session = entry[1]
+    if entry.slider and not entry.verified:
+        return {"ok": False, "message": "请先拖动滑块完成验证"}
+    session = entry.client
     config = SiteConfig.load(CONFIG_PATH)
     fingerprint = uuid.uuid4().hex
+    data = {
+        "username": request.username,
+        "password": request.password,
+        "fingerprint": fingerprint,
+        "fingerprint2": fingerprint,
+        "action_login": "Log In",
+        "submit": "提交",
+    }
+    if request.captcha:
+        data["captcha_input"] = request.captcha
     try:
         response = session.post(
             urljoin(config.base_url, "/login.php"),
-            data={
-                "username": request.username,
-                "password": request.password,
-                "fingerprint": fingerprint,
-                "fingerprint2": fingerprint,
-                "captcha_input": request.captcha,
-                "action_login": "Log In",
-                "submit": "提交",
-            },
+            data=data,
             headers={"Referer": urljoin(config.base_url, "/login.php")},
         )
     except (httpx.HTTPError, RuntimeError):
+        with _login_sessions_lock:
+            _login_sessions.pop(request.sid, None)
         session.close()
         return {"ok": False, "message": "网络请求失败，请重试"}
-    html = response.text
-    lowered = html.lower()
-    # BUG FIX (#8): Cookie must be saved BEFORE closing session
-    # If we close first, save_session_cookies() can't read the cookie jar from RateLimitedClient
-    if "logout" in lowered or "退出" in html:
+    # 登录页本身也含 password/captcha 字样，不能拿 POST 返回页猜结果；
+    # 用同一会话打开首页，看到「退出」才算真登录成功
+    logged_in = False
+    try:
+        home = session.get(urljoin(config.base_url, "/"))
+        logged_in = "logout" in home.text.lower() or "退出" in home.text
+    except (httpx.HTTPError, RuntimeError):
+        logged_in = False
+    with _login_sessions_lock:
+        _login_sessions.pop(request.sid, None)
+    # Cookie 必须在关闭会话前落盘：close 之后就读不到 cookie jar 了
+    if logged_in:
         count = save_session_cookies(session)
         session.close()
         return {"ok": True, "message": "登录成功", "cookie_count": count}
-    if "验证码" in html or "captcha" in lowered:
-        message = "登录失败：验证码错误"
-    elif "密码" in html or "password" in lowered:
+    html = response.text
+    if "滑块" in html or "人机验证" in html or "验证码" in html:
+        message = "登录失败：人机验证未通过，请重新拖动滑块后再试"
+    elif any(marker in html for marker in ("密码错误", "用户名或密码错误", "密码不正确", "用户名错误", "账号或密码")):
         message = "登录失败：用户名或密码错误"
     else:
         message = "登录失败，请检查账号信息后重试"
