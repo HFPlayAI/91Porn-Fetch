@@ -10,9 +10,12 @@ import re
 import shutil
 import subprocess
 import time
+from urllib.parse import urlparse
 
+import httpx
 from yt_dlp import YoutubeDL
 
+from .http import DEFAULT_HEADERS, load_cookies
 from .models import VideoItem
 
 
@@ -258,16 +261,11 @@ class BatchDownloader:
             # KnownPiracyIE 黑名单（91porn.com 在列），0 秒就报 Piracy
             return "页面未解析出视频直链（stream_url 为空），无法下载", ""
         url = item.stream_url
-        target_dir = self.output_dir
-        date_folder = datetime.now().strftime("%Y-%m-%d")
-        category_folder = re.sub(r'[^A-Za-z0-9._-]+', "_", item.source or "uncategorized").strip("._") or "uncategorized"
-        if self.folder_mode == "date":
-            target_dir /= date_folder
-        elif self.folder_mode == "category":
-            target_dir /= category_folder
-        elif self.folder_mode == "date_category":
-            target_dir = target_dir / date_folder / category_folder
-        target_dir.mkdir(parents=True, exist_ok=True)
+        target_dir = self._target_dir(item)
+        # 直链 mp4 用 httpx 自己下：绕开 yt-dlp 的 urllib 栈（会偶发
+        # 「Error -3 while decompressing data: incorrect header check」和站点黑名单）
+        if ".m3u8" not in url.lower():
+            return self._attempt_direct(item, url, target_dir)
         options = {
             "outtmpl": str(target_dir / f"{item.filename}.%(ext)s"),
             "continuedl": True,
@@ -322,16 +320,7 @@ class BatchDownloader:
             if not files:
                 return "下载器未生成媒体文件", ""
             output = max(files, key=lambda path: path.stat().st_mtime)
-            # HLS 站点会把 MPEG-TS 分片直接拼成「.mp4」，这里按真实内容纠正格式
-            output = finalize_media(output)
-            valid, reason = validate_media_file(output)
-            if not valid:
-                try:
-                    output.unlink()
-                except OSError:
-                    pass
-                return reason, ""
-            return "", ""
+            return self._finish_media_file(output)
         except Exception as exc:  # yt-dlp wraps network and ffmpeg failures.
             error = re.sub(r"\x1b\[[0-9;]*m", "", str(exc))
             if is_stalled_error(exc):
@@ -339,6 +328,117 @@ class BatchDownloader:
             if is_drop_error(exc):
                 return error, "drop"
             return error, ""
+
+    def _target_dir(self, item: VideoItem) -> Path:
+        target_dir = self.output_dir
+        date_folder = datetime.now().strftime("%Y-%m-%d")
+        category_folder = re.sub(r'[^A-Za-z0-9._-]+', "_", item.source or "uncategorized").strip("._") or "uncategorized"
+        if self.folder_mode == "date":
+            target_dir /= date_folder
+        elif self.folder_mode == "category":
+            target_dir /= category_folder
+        elif self.folder_mode == "date_category":
+            target_dir = target_dir / date_folder / category_folder
+        target_dir.mkdir(parents=True, exist_ok=True)
+        return target_dir
+
+    def _finish_media_file(self, output: Path) -> tuple[str, str]:
+        # HLS 站点会把 MPEG-TS 分片直接拼成「.mp4」，这里按真实内容纠正格式
+        output = finalize_media(output)
+        valid, reason = validate_media_file(output)
+        if not valid:
+            try:
+                output.unlink()
+            except OSError:
+                pass
+            return reason, ""
+        return "", ""
+
+    def _attempt_direct(self, item: VideoItem, url: str, target_dir: Path) -> tuple[str, str]:
+        """直链 mp4 用 httpx 流式下载：Range 续传、强制 identity 编码，不经过 yt-dlp。"""
+        suffix = Path(urlparse(url).path).suffix.lower()
+        if suffix not in {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".ts"}:
+            suffix = ".mp4"
+        final = target_dir / f"{item.filename}{suffix}"
+        part = final.with_name(final.name + ".part")
+        offset = part.stat().st_size if part.exists() else 0
+        headers = {**DEFAULT_HEADERS, "Referer": item.page_url, "Accept-Encoding": "identity"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        client_kwargs: dict = {
+            "headers": headers,
+            "cookies": load_cookies(self.cookies) if self.cookies else {},
+            "timeout": httpx.Timeout(connect=15.0, read=30.0, write=15.0, pool=15.0),
+            "follow_redirects": True,
+            "http2": True,
+        }
+        if self.proxy:
+            client_kwargs["proxy"] = self.proxy
+        downloaded = offset
+        total = 0
+        try:
+            with httpx.Client(**client_kwargs) as client:
+                with client.stream("GET", url) as response:
+                    status = response.status_code
+                    if status == 416 and offset:
+                        match = re.search(r"/(\d+)\s*$", response.headers.get("content-range", ""))
+                        if match and offset >= int(match.group(1)):
+                            part.replace(final)
+                            return self._finish_media_file(final)
+                        part.unlink(missing_ok=True)
+                        return "incomplete read: 续传位置无效，已重置 .part，请重试", "drop"
+                    if status not in (200, 206):
+                        return f"视频源返回 HTTP {status}", ""
+                    if status == 200 and offset:
+                        offset = 0  # 服务器忽略了 Range：从头重下
+                    match = re.search(r"/(\d+)\s*$", response.headers.get("content-range", ""))
+                    if match:
+                        total = int(match.group(1))
+                    elif response.headers.get("content-length"):
+                        total = offset + int(response.headers["content-length"])
+                    written = 0
+                    last_report = time.time()
+                    last_bytes = offset
+                    with part.open("ab" if offset and status == 206 else "wb") as handle:
+                        for chunk in response.iter_bytes(chunk_size=256 * 1024):
+                            if not chunk:
+                                continue
+                            handle.write(chunk)
+                            written += len(chunk)
+                            if self.rate_limit:
+                                time.sleep(len(chunk) / self.rate_limit)
+                            now = time.time()
+                            if self.progress_callback and now - last_report >= 0.5:
+                                speed = (offset + written - last_bytes) / max(now - last_report, 0.001)
+                                self.progress_callback(item, {
+                                    "status": "downloading",
+                                    "downloaded_bytes": offset + written,
+                                    "total_bytes": total or None,
+                                    "speed": speed,
+                                })
+                                last_report = now
+                                last_bytes = offset + written
+                    downloaded = offset + written
+            if total and downloaded < total:
+                return f"incomplete read: 已下载 {downloaded} / 共 {total} 字节", "drop"
+            if self.progress_callback:
+                self.progress_callback(item, {
+                    "status": "finished", "downloaded_bytes": downloaded,
+                    "total_bytes": total or downloaded, "speed": 0,
+                })
+            part.replace(final)
+            return self._finish_media_file(final)
+        except StalledError as exc:
+            return str(exc), "stall"
+        except Exception as exc:
+            text = str(exc).strip()
+            if "任务已暂停或删除" in text:
+                return text, ""
+            if isinstance(exc, (httpx.ReadError, httpx.RemoteProtocolError, httpx.ReadTimeout,
+                                httpx.WriteTimeout, httpx.ConnectError, httpx.ConnectTimeout,
+                                httpx.CloseError, httpx.DecodingError)):
+                return f"incomplete read: {type(exc).__name__} {text}".strip(), "drop"
+            return text or type(exc).__name__, ""
 
     def download_one(self, item: VideoItem) -> tuple[VideoItem, str | None]:
         """下载单条视频（带停滞重连）。全局调度器按并发上限逐条调用它。"""

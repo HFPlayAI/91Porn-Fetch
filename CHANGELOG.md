@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.5.0
+
+这一版修「能在线播放、下载却失败（`Error -3 while decompressing data: incorrect header check`）」，并给视频封面加上右键菜单。
+
+- **为什么在线播放能行、下载不行**：在线播放走的是本项目的 httpx 流式代理，下载走的是 yt-dlp 的 urllib 栈。yt-dlp 会声明 `Accept-Encoding: gzip, deflate, br` 并按响应头自行用 zlib 解压；CDN 偶发把 mp4 响应标成带压缩编码、实际却是裸字节时，yt-dlp 就会在 0.0 秒报 zlib「incorrect header check」。同一条视频用 httpx 下载则完全正常（实测 42 MB、7 秒）
+- **直链 mp4 改用 httpx 自研下载**：不再经过 yt-dlp——强制 `Accept-Encoding: identity`、流式写 `.part`、`Range` 断点续传（服务端忽略 Range 时自动从头重下）、按 Content-Range 校验是否下满、未下满按「断线」让位重试；`.part` 与旧版本命名一致，历史进度可续用。m3u8/HLS 仍交给 yt-dlp（分片并发、TS 转封装不变）
+- **视频封面右键菜单**：右键视频卡片 → 「播放」/「下载」；已下载的显示「重新下载」，正在下载/排队的禁用并显示「已在下载队列」；`Esc`、点空白处、滚动都会收起菜单
+- 修掉一处下载选项复用问题：直链下载的进度回调（停滞看门狗）现在由 httpx 流式下载直接触发，40 秒低速判定与暂停中断照常生效
+
 ## 1.4.0
 
 这一版给播放器加上键盘控制，并确认 `91Fetch.exe` 单文件可以独立拷给别人使用。

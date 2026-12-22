@@ -49,6 +49,7 @@ const state = {
   playerKind: "",
   hlsPlayer: null,
   hintTimer: null,
+  contextKey: "",
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -236,6 +237,10 @@ function render(animate = false) {
         if (event.target.closest(".card-select")) return;
         openPlayer(card.dataset.key);
       });
+      card.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        openVideoContextMenu(event.clientX, event.clientY, card.dataset.key);
+      });
     }
     existing.delete(key);
     card.style.setProperty("--card-index", Math.min(index, 12));
@@ -321,6 +326,7 @@ async function openPlayer(key) {
   const modal = $("#playerModal");
   const player = $("#playerVideo");
   if (!modal || !player) return;
+  closeVideoContextMenu();
   const entry = state.videos.find(video => videoKey(video) === key);
   state.playerSeq += 1;
   const seq = state.playerSeq;
@@ -367,6 +373,36 @@ function closePlayer() {
     player.removeAttribute("src");
     player.load();
   }
+}
+
+function openVideoContextMenu(x, y, key) {
+  const menu = $("#videoContextMenu");
+  if (!menu) return;
+  state.contextKey = key;
+  const status = state.statuses[key];
+  const downloaded = state.downloadedKeys.has(key) || status?.state === "completed";
+  const busy = !downloaded && (status?.state === "downloading" || status?.state === "queued");
+  const downloadItem = menu.querySelector('[data-context-action="download"]');
+  if (downloadItem) {
+    downloadItem.disabled = busy;
+    const label = downloadItem.querySelector("span");
+    if (label) label.textContent = downloaded ? "重新下载" : busy ? "已在下载队列" : "下载";
+  }
+  menu.classList.remove("hidden");
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeVideoContextMenu() {
+  const menu = $("#videoContextMenu");
+  if (menu) menu.classList.add("hidden");
+  state.contextKey = "";
 }
 
 // 侧栏任务分类的统一筛选规则，工具栏全选也复用
@@ -1041,6 +1077,7 @@ async function testProxy() {
 }
 
 function setView(view, {sync = true, replace = false} = {}) {
+  closeVideoContextMenu();
   closePlayer();
   state.activeView = view;
   document.querySelectorAll(".side-nav-item").forEach(tab => tab.classList.toggle("active", tab.dataset.view === view));
@@ -1294,7 +1331,37 @@ document.addEventListener("DOMContentLoaded", () => {
       showPlayerHint("在线播放加载失败：请检查代理节点、账号登录状态，或稍后重试", true);
     }
   });
+  $("#videoContextMenu").addEventListener("click", async event => {
+    const button = event.target.closest("[data-context-action]");
+    if (!button || button.disabled) return;
+    const key = state.contextKey;
+    const action = button.dataset.contextAction;
+    closeVideoContextMenu();
+    if (!key) return;
+    if (action === "play") {
+      openPlayer(key);
+      return;
+    }
+    try {
+      const job = await api("/api/downloads", {
+        method: "POST",
+        body: JSON.stringify({viewkeys: [key], workers: state.settings?.workers || 2, fragments: state.settings?.fragments || 4}),
+      });
+      watchJob(job);
+      toast(`已加入下载队列：${job.total ?? 1} 个任务`);
+    } catch (error) { toast(error.message, true); }
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!event.target.closest("#videoContextMenu")) closeVideoContextMenu();
+  });
+  window.addEventListener("scroll", closeVideoContextMenu, true);
+  window.addEventListener("resize", closeVideoContextMenu);
   document.addEventListener("keydown", event => {
+    const contextMenu = $("#videoContextMenu");
+    if (event.key === "Escape" && contextMenu && !contextMenu.classList.contains("hidden")) {
+      closeVideoContextMenu();
+      return;
+    }
     const modal = $("#playerModal");
     if (!modal || modal.classList.contains("hidden")) return;
     if (event.key === "Escape") {

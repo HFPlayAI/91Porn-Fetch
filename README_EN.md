@@ -29,6 +29,7 @@ Both editions share the site parser and download core, but their data directorie
 - Display titles, thumbnails, authors, durations, view counts, and viewkeys
 - Click any video card in the catalog to open the popup player: downloaded files play locally and everything else streams online (proxied MP4 with Range, proxied HLS, with seek support); covers show "downloaded / downloading xx% / queued / paused", and a toast appears when a download finishes
 - Player keyboard controls: `Space` play/pause, `←` / `→` seek back/forward 5 seconds, `↑` / `↓` volume, `Esc` close
+- Right-click any video card for a context menu with Play / Download (shows Re-download when a file already exists and disables the item while queued)
 - Select one or all videos and keep browsing after adding downloads
 - Queue additional downloads while another batch is running
 - Resolve `.m3u8` and `.mp4` streams with concurrent HLS fragments, retries, and resume support

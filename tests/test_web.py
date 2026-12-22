@@ -20,7 +20,7 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=41" in response.text
+    assert "app.js?v=42" in response.text
     assert "账号安全" not in response.text
     assert "定时下载" not in response.text
 
@@ -633,7 +633,7 @@ def test_downloader_retries_dropped_connection(tmp_path, monkeypatch):
         "https://example.test/watch?viewkey=abc",
         "abc",
         title="断线测试",
-        stream_url="https://cdn.test/abc.mp4",
+        stream_url="https://cdn.test/abc.m3u8",
     )
 
     class FakeYDL:
@@ -1190,7 +1190,7 @@ def test_downloader_retries_stalled_attempt(tmp_path, monkeypatch):
         "https://example.test/watch?viewkey=abc",
         "abc",
         title="停滞测试",
-        stream_url="https://cdn.test/abc.mp4",
+        stream_url="https://cdn.test/abc.m3u8",
     )
 
     class FakeYDL:

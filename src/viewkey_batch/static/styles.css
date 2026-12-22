@@ -385,3 +385,10 @@ body.player-open { overflow: hidden; }
 .player-hint { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .player-hint.error { color: var(--danger); }
 .player-shortcuts { margin: 0; font-size: 11px; color: var(--muted); }
+
+/* 视频封面右键菜单 */
+.context-menu { position: fixed; z-index: 70; min-width: 150px; padding: 6px; display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: var(--shadow); }
+.context-menu-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 12px; text-align: left; }
+.context-menu-item:hover:not(:disabled) { background: var(--accent-soft); }
+.context-menu-item:disabled { opacity: .45; cursor: default; }
+.context-menu-item svg { width: 14px; height: 14px; }

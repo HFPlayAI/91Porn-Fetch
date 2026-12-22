@@ -7,10 +7,10 @@
   <script>
     document.documentElement.dataset.theme = localStorage.getItem("viewkey-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=41">
+  <link rel="stylesheet" href="/static/styles.css?v=42">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
   <script src="/static/vendor/hls.min.js?v=1" defer></script>
-  <script src="/static/app.js?v=41" defer></script>
+  <script src="/static/app.js?v=42" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -257,6 +257,11 @@
       <p id="playerHint" class="player-hint hidden"></p>
       <p class="player-shortcuts">空格 播放/暂停 · ← / → 后退/前进 5 秒 · ↑ / ↓ 音量</p>
     </div>
+  </div>
+
+  <div id="videoContextMenu" class="context-menu hidden" role="menu">
+    <button type="button" class="context-menu-item" data-context-action="play"><i data-lucide="play"></i><span>播放</span></button>
+    <button type="button" class="context-menu-item" data-context-action="download"><i data-lucide="download"></i><span>下载</span></button>
   </div>
 
   <div id="toastRegion" class="toast-region" aria-live="polite"></div>
