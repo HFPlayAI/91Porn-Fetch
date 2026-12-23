@@ -1746,11 +1746,29 @@ def resolve_playable_stream(key: str) -> tuple[VideoItem, str]:
     if item_stream_fresh(item):
         _allow_hls_host(key, item.stream_url)
         return item, item.stream_url
-    with build_client(config, app_cookies(), app_proxy()) as client:
-        crawler = Crawler(client, config)
-        item = refresh_page_url(item, config, client)
+    # 在线播放要快：跳过预热和列表页校正，直接请求详情页（classic 只 1 次请求；
+    # pinse 是详情页 + playback 两次），并放宽这两次请求之间的限速间隔；
+    # 只有 404/410 时才回退到「用列表页校正地址再试一次」的慢路径
+    fast_config = replace(
+        config,
+        request_interval=min(config.request_interval, 0.2),
+        request_jitter=min(config.request_jitter, 0.1),
+    )
+    with build_client(fast_config, app_cookies(), app_proxy(), warmup=False) as client:
+        crawler = Crawler(client, fast_config)
         try:
             fresh = crawler.resolve(item, prefer_hd=settings.prefer_hd)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 403:
+                raise HTTPException(502, SITE_BLOCKED_HINT) from exc
+            if status not in {404, 410}:
+                raise HTTPException(502, describe_site_error(exc)) from exc
+            item = refresh_page_url(item, config, client)
+            try:
+                fresh = crawler.resolve(item, prefer_hd=settings.prefer_hd)
+            except (httpx.HTTPError, RuntimeError) as exc2:
+                raise HTTPException(502, describe_site_error(exc2)) from exc2
         except (httpx.HTTPError, RuntimeError) as exc:
             raise HTTPException(502, describe_site_error(exc)) from exc
         if not fresh.stream_url:
@@ -2049,7 +2067,7 @@ def _streaming_response(client: httpx.Client, upstream: httpx.Response, media_ty
 
     def body():
         try:
-            yield from upstream.iter_bytes(chunk_size=256 * 1024)
+            yield from upstream.iter_bytes(chunk_size=1024 * 1024)
         finally:
             upstream.close()
             client.close()

@@ -7,10 +7,10 @@
   <script>
     document.documentElement.dataset.theme = localStorage.getItem("viewkey-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=43">
+  <link rel="stylesheet" href="/static/styles.css?v=44">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
   <script src="/static/vendor/hls.min.js?v=1" defer></script>
-  <script src="/static/app.js?v=43" defer></script>
+  <script src="/static/app.js?v=44" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +18,12 @@
       <span class="brand-mark"><i data-lucide="clapperboard"></i></span>
       <div><strong>91Fetch</strong><span>视频采集与批量下载</span></div>
     </div>
-    <div class="topbar-actions">
+    <div class="topbar-center">
+      <div class="search-box" id="searchBox">
+        <i data-lucide="search"></i>
+        <input id="searchInput" placeholder="全站搜索：标题 / 用户名 / 视频ID" autocomplete="off" spellcheck="false" title="回车搜索全站，Esc 退出搜索">
+        <button class="search-reset hidden" id="searchResetButton" type="button" title="退出搜索"><i data-lucide="x"></i></button>
+      </div>
       <div class="site-switcher">
         <button class="site-switcher-button" id="siteSwitcherButton" title="切换当前站点">
           <span class="status-dot"></span>
@@ -27,6 +32,8 @@
         </button>
         <div class="site-menu hidden" id="siteMenu"></div>
       </div>
+    </div>
+    <div class="topbar-actions">
       <button class="icon-button theme-toggle" id="themeToggle" title="切换日间/夜间主题">
         <i class="theme-sun" data-lucide="sun"></i><i class="theme-moon" data-lucide="moon"></i>
       </button>
@@ -96,11 +103,6 @@
           <p id="viewSubtitle"><span id="resultCount">0</span> 个采集结果</p>
         </div>
         <div class="header-actions">
-          <div class="search-box" id="searchBox">
-            <i data-lucide="search"></i>
-            <input id="searchInput" placeholder="全站搜索：标题 / 用户名 / 视频ID" autocomplete="off" spellcheck="false" title="回车搜索全站，Esc 退出搜索">
-            <button class="search-reset hidden" id="searchResetButton" type="button" title="退出搜索"><i data-lucide="x"></i></button>
-          </div>
           <button class="icon-button" id="refreshButton" title="刷新目录"><i data-lucide="refresh-cw"></i></button>
         </div>
       </div>
@@ -267,7 +269,7 @@
         <strong id="playerTitle">视频播放</strong>
         <button class="icon-button" id="playerCloseButton" type="button" title="关闭播放器"><i data-lucide="x"></i></button>
       </div>
-      <video id="playerVideo" controls playsinline preload="metadata"></video>
+      <video id="playerVideo" controls playsinline preload="auto"></video>
       <p id="playerHint" class="player-hint hidden"></p>
       <p class="player-shortcuts">空格 播放/暂停 · ← / → 后退/前进 5 秒 · ↑ / ↓ 音量</p>
     </div>
@@ -276,6 +278,18 @@
   <div id="videoContextMenu" class="context-menu hidden" role="menu">
     <button type="button" class="context-menu-item" data-context-action="play"><i data-lucide="play"></i><span>播放</span></button>
     <button type="button" class="context-menu-item" data-context-action="download"><i data-lucide="download"></i><span>下载</span></button>
+  </div>
+
+  <div id="confirmModal" class="confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-backdrop" data-confirm-cancel></div>
+    <div class="confirm-dialog">
+      <strong id="confirmTitle" class="confirm-title">请确认</strong>
+      <p id="confirmMessage" class="confirm-message"></p>
+      <div class="confirm-actions">
+        <button type="button" class="ghost-button" id="confirmCancelButton" data-confirm-cancel>取消</button>
+        <button type="button" class="download-button" id="confirmOkButton">确定</button>
+      </div>
+    </div>
   </div>
 
   <div id="toastRegion" class="toast-region" aria-live="polite"></div>

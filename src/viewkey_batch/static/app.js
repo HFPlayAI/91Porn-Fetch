@@ -48,8 +48,9 @@ const state = {
   playerSeq: 0,
   playerKind: "",
   hlsPlayer: null,
-  hintTimer: null,
   contextKey: "",
+  prefetched: new Set(),
+  prefetchTimer: null,
   slider: null,
   sliderCur: 0,
   sliderPassed: false,
@@ -244,6 +245,22 @@ function render(animate = false) {
         event.preventDefault();
         openVideoContextMenu(event.clientX, event.clientY, card.dataset.key);
       });
+      card.addEventListener("pointerenter", () => {
+        const key = card.dataset.key;
+        if (state.prefetched.has(key)) return;
+        if (state.downloadedKeys.has(key) || state.statuses[key]?.state === "completed") return;
+        clearTimeout(state.prefetchTimer);
+        state.prefetchTimer = setTimeout(async () => {
+          if (state.prefetched.has(key)) return;
+          state.prefetched.add(key);
+          try {
+            await api(`/api/play?key=${encodeURIComponent(key)}`);
+          } catch (_) {
+            state.prefetched.delete(key);
+          }
+        }, 220);
+      });
+      card.addEventListener("pointerleave", () => clearTimeout(state.prefetchTimer));
     }
     existing.delete(key);
     card.style.setProperty("--card-index", Math.min(index, 12));
@@ -277,19 +294,9 @@ function render(animate = false) {
 function showPlayerHint(message, error = false) {
   const hint = $("#playerHint");
   if (!hint) return;
-  if (!message || error) clearTimeout(state.hintTimer);
   hint.textContent = message || "";
   hint.classList.toggle("hidden", !message);
   hint.classList.toggle("error", Boolean(error));
-}
-
-function flashPlayerHint(message, ms = 1200) {
-  clearTimeout(state.hintTimer);
-  showPlayerHint(message);
-  state.hintTimer = setTimeout(() => {
-    const hint = $("#playerHint");
-    if (hint && !hint.classList.contains("error") && hint.textContent === message) showPlayerHint("");
-  }, ms);
 }
 
 function destroyHlsPlayer() {
@@ -305,7 +312,7 @@ function playInPlayer(src, kind) {
   state.playerKind = kind;
   if (kind === "hls") {
     if (window.Hls && window.Hls.isSupported()) {
-      const hls = new window.Hls({enableWorker: true});
+      const hls = new window.Hls({enableWorker: true, maxBufferLength: 120, maxMaxBufferLength: 600});
       state.hlsPlayer = hls;
       hls.on(window.Hls.Events.ERROR, (_event, data) => {
         if (data && data.fatal) showPlayerHint("在线播放失败：视频分片加载出错，请检查代理节点后重试", true);
@@ -321,6 +328,7 @@ function playInPlayer(src, kind) {
   } else {
     player.src = src;
   }
+  player.focus({preventScroll: true});
   const attempt = player.play();
   if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
 }
@@ -406,6 +414,43 @@ function closeVideoContextMenu() {
   const menu = $("#videoContextMenu");
   if (menu) menu.classList.add("hidden");
   state.contextKey = "";
+}
+
+function uiConfirm(message, {title = "请确认", okText = "确定", cancelText = "取消"} = {}) {
+  return new Promise(resolve => {
+    const modal = $("#confirmModal");
+    if (!modal) { resolve(window.confirm(message)); return; }
+    $("#confirmTitle").textContent = title;
+    $("#confirmMessage").textContent = message;
+    const ok = $("#confirmOkButton");
+    const cancel = $("#confirmCancelButton");
+    ok.textContent = okText;
+    cancel.textContent = cancelText;
+    modal.classList.remove("hidden");
+    let settled = false;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      modal.classList.add("hidden");
+      ok.removeEventListener("click", onOk);
+      cancel.removeEventListener("click", onCancel);
+      modal.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onKey);
+      resolve(result);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    const onBackdrop = event => { if (event.target.closest("[data-confirm-cancel]")) finish(false); };
+    const onKey = event => {
+      if (event.key === "Escape") { event.preventDefault(); finish(false); }
+      else if (event.key === "Enter") { event.preventDefault(); finish(true); }
+    };
+    ok.addEventListener("click", onOk);
+    cancel.addEventListener("click", onCancel);
+    modal.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onKey);
+    ok.focus();
+  });
 }
 
 // 侧栏任务分类的统一筛选规则，工具栏全选也复用
@@ -554,7 +599,7 @@ function renderDownloads(totalSize = 0) {
   document.querySelectorAll(".delete-download:not([data-bound])").forEach(button => {
     button.dataset.bound = "true";
     button.addEventListener("click", async () => {
-      if (!confirm("从下载管理删除此任务？本地视频文件不会删除。")) return;
+      if (!(await uiConfirm("从下载管理删除此任务？本地视频文件不会删除。", {title: "删除任务", okText: "删除"}))) return;
       try {
         await api("/api/downloads/remove", {method: "POST", body: JSON.stringify({viewkeys: [button.dataset.key]})});
         state.downloadSelected.delete(button.dataset.key);
@@ -940,7 +985,7 @@ function bindAccountControls() {
     } catch (error) { toast(error.message, true); }
   });
   $("#logoutButton").addEventListener("click", async () => {
-    if (!confirm("退出登录并清除已保存的 Cookie？")) return;
+    if (!(await uiConfirm("退出登录并清除已保存的 Cookie？", {title: "退出登录", okText: "退出"}))) return;
     try {
       await api("/api/account/cookies", {method: "DELETE"});
       state.captchaSid = null;
@@ -1065,7 +1110,7 @@ async function switchSite(siteId) {
   // 结构不同的站点基本校正不回来，先提醒一句
   if (target && current && target.profile !== current.profile) {
     const name = target.name || target.base_url;
-    if (!confirm(`「${name}」用的是另一套抓取规则（${SITE_PROFILE_SHORT[target.profile] || target.profile}）。\n\n切换后新采集的条目按该站规则解析；之前从 ${SITE_PROFILE_SHORT[current.profile] || current.profile} 采集的条目仍然指向原站点，下载会失败，切回去才能继续。要继续吗？`)) {
+    if (!(await uiConfirm(`「${name}」用的是另一套抓取规则（${SITE_PROFILE_SHORT[target.profile] || target.profile}）。\n\n切换后新采集的条目按该站规则解析；之前从 ${SITE_PROFILE_SHORT[current.profile] || current.profile} 采集的条目仍然指向原站点，下载会失败，切回去才能继续。要继续吗？`, {title: "切换站点", okText: "继续切换"}))) {
       renderSites({sites: state.sites, active_id: state.activeSiteId});
       return;
     }
@@ -1155,7 +1200,7 @@ async function addSite() {
 }
 
 async function removeSite(siteId, name) {
-  if (!confirm(`从站点列表移除「${name}」？已采集的条目不会删除。`)) return;
+  if (!(await uiConfirm(`从站点列表移除「${name}」？已采集的条目不会删除。`, {title: "移除站点", okText: "移除"}))) return;
   const previousActive = state.activeSiteId;
   try {
     const data = await api(`/api/sites/${encodeURIComponent(siteId)}`, {method: "DELETE"});
@@ -1216,7 +1261,6 @@ function setView(view, {sync = true, replace = false} = {}) {
   $("#catalogView").classList.toggle("hidden", view !== "catalog");
   $("#downloadsView").classList.toggle("hidden", view !== "downloads");
   $("#settingsView").classList.toggle("hidden", view !== "settings");
-  $("#searchBox").classList.toggle("hidden", view !== "catalog");
   // 左侧分类区跟随视图切换：目录→视频分类，下载→任务分类，设置→设置分类
   $("#categorySection").classList.toggle("hidden", view !== "catalog");
   $("#downloadFilterSection").classList.toggle("hidden", view !== "downloads");
@@ -1489,6 +1533,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("scroll", closeVideoContextMenu, true);
   window.addEventListener("resize", closeVideoContextMenu);
   document.addEventListener("keydown", event => {
+    if (!$("#confirmModal").classList.contains("hidden")) return;
     const contextMenu = $("#videoContextMenu");
     if (event.key === "Escape" && contextMenu && !contextMenu.classList.contains("hidden")) {
       closeVideoContextMenu();
@@ -1505,16 +1550,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if (target && target.closest && target.closest("input, textarea, select, button, a")) return;
     const video = $("#playerVideo");
     if (!video || !state.playerKind) return;
+    // 键盘分工：视频聚焦时空格（播放/暂停）与 ↑/↓（音量 ±5%）由 <video controls>
+    // 原生处理，不再重复绑定；←/→ 原生的 1% 跳转太小，这里统一改成前后 5 秒。
+    // 视频没有聚焦时（比如点过弹窗空白处），空格和 ↑/↓ 由这里兜底。
+    const nativeHandles = document.activeElement === video;
     if (event.code === "Space" || event.key === " ") {
+      if (nativeHandles) return;
       event.preventDefault();
       if (event.repeat) return;
       if (video.paused) {
         const attempt = video.play();
         if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
-        flashPlayerHint("播放");
       } else {
         video.pause();
-        flashPlayerHint("已暂停");
       }
       return;
     }
@@ -1525,15 +1573,14 @@ document.addEventListener("DOMContentLoaded", () => {
       let next = Math.max(0, video.currentTime + delta);
       if (duration > 0) next = Math.min(duration, next);
       video.currentTime = next;
-      flashPlayerHint(`${delta > 0 ? "快进" : "后退"} 5 秒`);
       return;
     }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (nativeHandles) return;
       event.preventDefault();
-      const delta = event.key === "ArrowUp" ? 0.1 : -0.1;
-      video.volume = Math.min(1, Math.max(0, Math.round((video.volume + delta) * 10) / 10));
+      const delta = event.key === "ArrowUp" ? 0.05 : -0.05;
+      video.volume = Math.min(1, Math.max(0, Math.round((video.volume + delta) * 20) / 20));
       if (event.key === "ArrowUp") video.muted = false;
-      flashPlayerHint(`音量 ${Math.round(video.volume * 100)}%`);
     }
   });
 
@@ -1613,7 +1660,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }));
   $("#removeDownloadsButton").addEventListener("click", async () => {
     if (!state.downloadSelected.size) return;
-    if (!confirm(`从下载管理移除 ${state.downloadSelected.size} 个任务？本地视频文件不会删除。`)) return;
+    if (!(await uiConfirm(`从下载管理移除 ${state.downloadSelected.size} 个任务？本地视频文件不会删除。`, {title: "删除任务", okText: "删除"}))) return;
     try {
       await api("/api/downloads/remove", {method: "POST", body: JSON.stringify({viewkeys: [...state.downloadSelected]})});
       state.downloadSelected.clear();
@@ -1630,7 +1677,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (data.active_count) return toast(`当前还有 ${data.active_count} 个任务在下载中，等它们跑完再试`);
         return toast("下载管理里没有未完成的任务");
       }
-      if (!confirm(`将排入下载队列 ${data.count} 个未完成任务（失败或已暂停），同时下载 ${downloadLimit()} 个，其余按顺序等待。继续？`)) return;
+      if (!(await uiConfirm(`将排入下载队列 ${data.count} 个未完成任务（失败或已暂停），同时下载 ${downloadLimit()} 个，其余按顺序等待。继续？`, {title: "继续下载", okText: "继续"}))) return;
       const job = await api("/api/downloads", {
         method: "POST",
         body: JSON.stringify({viewkeys: data.viewkeys, workers: state.settings?.workers || 2, fragments: state.settings?.fragments || 4}),
@@ -1689,7 +1736,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("#removeButton").addEventListener("click", async () => {
-    if (!confirm(`从目录移出 ${state.selected.size} 个视频？已下载文件不会删除。`)) return;
+    if (!(await uiConfirm(`从目录移出 ${state.selected.size} 个视频？已下载文件不会删除。`, {title: "移出目录", okText: "移出"}))) return;
     try {
       await api("/api/catalog/remove", {method: "POST", body: JSON.stringify({viewkeys: [...state.selected]})});
       state.selected.clear();

@@ -28,7 +28,8 @@ Both editions share the site parser and download core, but their data directorie
 - Cache listing pages locally (first page 5 min, deeper pages 30 min) and prefetch the next page; scrolling to the bottom loads more seamlessly
 - Display titles, thumbnails, authors, durations, view counts, and viewkeys
 - Click any video card in the catalog to open the popup player: downloaded files play locally and everything else streams online (proxied MP4 with Range, proxied HLS, with seek support); covers show "downloaded / downloading xx% / queued / paused", and a toast appears when a download finishes
-- Player keyboard controls: `Space` play/pause, `←` / `→` seek back/forward 5 seconds, `↑` / `↓` volume, `Esc` close
+- Player keyboard controls: `Space` play/pause (native, single toggle), `←` / `→` seek back/forward 5 seconds, `↑` / `↓` volume, `Esc` close
+- Top-bar search and site switcher are always available on every page; the left sidebar stays pinned while content scrolls; confirmations use a centered in-app dialog without a 127.0.0.1 title
 - Right-click any video card for a context menu with Play / Download (shows Re-download when a file already exists and disables the item while queued)
 - Account login supports the new slider captcha; videos from the last 10 days require a logged-in session to stream or download (guests can only watch older videos), or paste a browser-exported Cookie in Settings
 - Select one or all videos and keep browsing after adding downloads

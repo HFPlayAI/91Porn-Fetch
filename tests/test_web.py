@@ -21,7 +21,7 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=43" in response.text
+    assert "app.js?v=44" in response.text
     assert "账号安全" not in response.text
     assert "定时下载" not in response.text
 
@@ -892,6 +892,51 @@ def test_play_info_returns_online_stream_when_missing(tmp_path, monkeypatch):
     assert payload["src"] == "/api/stream?key=a"
 
 
+def test_resolve_playable_stream_fast_path_skips_warmup_and_listing(tmp_path, monkeypatch):
+    """在线解析走快路径：不预热、不请求列表页，直接请求详情页。"""
+    isolated = _queued_store(tmp_path, monkeypatch, ["a"])
+    fresh = VideoItem(
+        "https://example.test/watch?viewkey=a", "a", title="a",
+        stream_url="https://cdn.test/a.mp4",
+    )
+    calls: dict = {}
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_build(config, cookies, proxy="", warmup=True):
+        calls["warmup"] = warmup
+        calls["interval"] = config.request_interval
+        return FakeClient()
+
+    class StubCrawler:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def resolve(self, item, prefer_hd=False):
+            return fresh
+
+    def _no_listing(*args, **kwargs):
+        raise AssertionError("快路径不应请求列表页")
+
+    monkeypatch.setattr(web, "build_client", fake_build)
+    monkeypatch.setattr(web, "Crawler", StubCrawler)
+    monkeypatch.setattr(web, "refresh_page_url", _no_listing)
+    monkeypatch.setattr(web, "app_cookies", lambda: {})
+    monkeypatch.setattr(web, "app_proxy", lambda: "")
+
+    item, url = web.resolve_playable_stream("a")
+
+    assert url == "https://cdn.test/a.mp4" and item.identity == "a"
+    assert calls["warmup"] is False
+    assert calls["interval"] <= 0.2
+    assert isolated.videos["a"].stream_url == "https://cdn.test/a.mp4"
+
+
 class _FakeUpstream:
     def __init__(self):
         self.status_code = 206
@@ -1191,7 +1236,7 @@ class _LoginFakeSession:
             })
         if "captcha.php" in url:
             return _LoginFakeResponse(content=b"PNG", headers={"content-type": "image/png"})
-        if url.endswith("/") and "91porn.com" in url:
+        if url.endswith("/"):
             return _LoginFakeResponse(text="<a>退出</a>" if self.logged_in else "<a>登录</a>")
         return _LoginFakeResponse(text="<html>login</html>")
 
