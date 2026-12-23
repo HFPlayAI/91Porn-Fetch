@@ -1,6 +1,6 @@
 # 91Fetch 项目移交报告
 
-> 交接时间：2026-12-23 21:12　|　交接版本：**1.8.0**　|　仓库：`https://github.com/HFPlayAI/91Porn-Fetch.git`（分支 `main`）
+> 交接时间：2026-12-23 21:35　|　交接版本：**1.8.1**　|　仓库：`https://github.com/HFPlayAI/91Porn-Fetch.git`（分支 `main`）
 
 ## 1. 一句话说清这个项目
 
@@ -14,19 +14,19 @@
 
 | 项 | 值 |
 |---|---|
-| HEAD | `cb09eba feat: 91 LOGO（白底）、下载任务与启用站点解绑并显示站点徽标、统计条可点筛选、下载任务右键菜单（1.8.0）`（本报告另有 docs 提交，以 `git log -1` 为准） |
-| 与远端 | `main` 比 `origin/main` **领先 17 个本地提交**（未 push；按用户约定，push 必须单独确认） |
-| 版本号 | `pyproject.toml` = `1.8.0`，`src/viewkey_batch/__init__.py` = `1.8.0` |
-| 测试 | `171 passed`（`.venv/Scripts/python.exe -m pytest tests -q`，10 个测试文件） |
-| 已发布 | 最新 Release 仍是 `v1.1.15`；1.1.16–1.8.0 只做了本地提交，**没有** push / tag / Release |
-| exe | 根目录 `91Fetch.exe` = `dist/91Fetch.exe` = 1.8.0 构建（71,163,690 B，2026-12-23 21:06；已带 `assets/91fetch.ico` exe 图标）；`91Fetch.spec` 已提交（`icon='assets/91fetch.ico'`） |
+| HEAD | `2dcf101 fix: 登录固定使用 91porn 配置并改看 index.php 判定，识别新账号每日观看上限（1.8.1）`（本报告另有 docs 提交，以 `git log -1` 为准） |
+| 与远端 | `main` 比 `origin/main` **领先 19 个本地提交**（未 push；按用户约定，push 必须单独确认） |
+| 版本号 | `pyproject.toml` = `1.8.1`，`src/viewkey_batch/__init__.py` = `1.8.1` |
+| 测试 | `173 passed`（`.venv/Scripts/python.exe -m pytest tests -q`，10 个测试文件） |
+| 已发布 | 最新 Release 仍是 `v1.1.15`；1.1.16–1.8.1 只做了本地提交，**没有** push / tag / Release |
+| exe | 根目录 `91Fetch.exe` = `dist/91Fetch.exe` = 1.8.1 构建（71,163,732 B，2026-12-23 21:32；已带 `assets/91fetch.ico` exe 图标）；`91Fetch.spec` 已提交（`icon='assets/91fetch.ico'`） |
 | 旧文件 | 根目录 `91Fetch-1.3.0-old.exe`（71,044,638 B）、`91Fetch-1.6.0-old.exe`（71,053,489 B）、`91Fetch-1.7.0-old.exe`（71,055,660 B），被 `.gitignore` 的 `/*.exe` 忽略，可删 |
 | 数据 | `downloads/`：98 completed / 0 paused / 0 failed / 0 queued；`videos/` 100 个文件（98 mp4 + 2 `.part` 残留），约 7,551 MB；`catalog.jsonl` 6,188 行 |
-| 登录态 | **`downloads/cookies.txt` 存在**（2,066 B，mtime 21:05）→ 用户已登录（滑块/粘贴 Cookie 生效） |
+| 登录态 | **`downloads/cookies.txt` 存在**（2,066 B，mtime 21:31，用户手动从浏览器复制）；实测有效：带它访问 `/index.php` 能看到用户名 `baibaishow` 与「退出」 |
 | 失败任务 | 0 failed；2 个 `.part` 是完成任务的残留，可删可留（不影响列表） |
 | 设置 | `workers=1`、`fragments=5`、`ui_refresh_seconds=1`、`proxy=http://127.0.0.1:7897`、`folder_mode=flat`、**`prefer_hd=true`**、`download_dir` 为绝对路径 `…\downloads\videos` |
-| 站点 | `sites.json` 激活 **`91porn-com`**（classic，`site.json` base_url=`https://91porn.com`）；`91pinse-com`（pinse）也在列表里（用户 21 点前后切回过 91porn） |
-| 运行状态 | 用户开着一个 `91Fetch` 窗口（1.7.0 旧版，启动于 20:40；根目录 exe 已换成 1.8.0，旧文件改名 `91Fetch-1.7.0-old.exe`）→ 关掉重开才是 1.8.0；8765 / 8799 无监听 |
+| 站点 | `sites.json` 激活 **`91pinse-com`**（pinse，`site.json` base_url=`https://91pinse.com`）；`91porn-com`（classic）也在列表里（用户 21:30 后又切到了 91pinse） |
+| 运行状态 | 交接时没有 `91Fetch` 进程（用户已关窗口）；8765 / 8799 无监听；根目录 exe 已是 1.8.1 |
 | 环境 | `.venv` Python 3.13.14；yt-dlp 2026.10.21；pywebview 6.2.1；pythonnet 3.2.1；PyInstaller 6.22.3；WebView2 Runtime 133.0.3065.69（`C:\Program Files (x86)\Microsoft\EdgeWebView\Application`） |
 | 代理 | Clash 在 `http://127.0.0.1:7897`（进程 PID 会变） |
 | 工作区 | 干净（本报告除外，已提交） |
@@ -46,7 +46,7 @@ Copy-Item dist\91Fetch.exe .\91Fetch.exe -Force     # 程序正在运行会失�
 
 ### 开发 / 测试
 ```powershell
-.venv\Scripts\python.exe -m pytest tests -q                     # 171 passed
+.venv\Scripts\python.exe -m pytest tests -q                     # 173 passed
 .venv\Scripts\python.exe -m viewkey_batch.desktop               # 桌面窗口（dev）
 .venv\Scripts\python.exe -m viewkey_batch.web                   # 网页模式（默认 127.0.0.1:8765，调试用）
 node --check src\viewkey_batch\static\app.js
@@ -61,7 +61,7 @@ node --check src\viewkey_batch\static\app.js
 
 | 文件 | 行数 | 职责 |
 |---|---:|---|
-| `web.py` | 2766 | FastAPI（36 条路由 + 1 中间件）、Store/状态读写、DownloadScheduler、`download_one`/`finish_download`、在线播放（`/api/play`、`/api/stream`、`/api/hls`，解析走「无预热 + 放宽限速」快路径）、媒体路由 `/api/media`、`POST /api/open-file`（1.8.0）、**任务站点归属**（`site_entry_for_item` / `site_config_for_item`，下载/解析按条目自己的站点配置）、文件名修复、账号登录（滑块验证）、HLS 改写与主机白名单、日志 |
+| `web.py` | 2780 | FastAPI（36 条路由 + 1 中间件）、Store/状态读写、DownloadScheduler、`download_one`/`finish_download`、在线播放（`/api/play`、`/api/stream`、`/api/hls`，解析走「无预热 + 放宽限速」快路径）、媒体路由 `/api/media`、`POST /api/open-file`（1.8.0）、**任务站点归属**（`site_entry_for_item` / `site_config_for_item`，下载/解析按条目自己的站点配置）、**登录固定走 91porn**（`auth_site_config` 1.8.1；校验改看 `/index.php`）、文件名修复、账号登录（滑块验证）、HLS 改写与主机白名单、日志 |
 | `downloader.py` | 455 | `BatchDownloader`：直链 mp4 走 `_attempt_direct`（httpx 流式 + Range 续传 + progress 回调，`downloader.py:357`），m3u8 走 yt-dlp；`_attempt`（:256）、`_target_dir`（:332）、`_finish_media_file`（:345）、`is_stalled_error`/`is_drop_error`（:168，含 SSL EOF/握手超时/`bytes, expected`）、`finalize_media`/`validate_media_file`/`ffmpeg_exe` |
 | `parser.py` | 385 | 列表/详情解析；标题清洗与过滤（`is_generic_page_title` :98、`parse_added_date` :123、`requires_login` :134、`parse_video_page` :311，跳过站名 `<h1>91porn</h1>`/验证页标题、支持 `h4.login_register_header` 去「标题:」前缀） |
 | `desktop.py` | 122 | pywebview 桌面入口：随机端口起 uvicorn 线程 → WebView2 窗口 1280×880；`project_root()`（frozen=exe 目录）、`resource_root()`（`_MEIPASS`）、`ensure_site_config()`、冒烟钩子 |
@@ -81,7 +81,7 @@ node --check src\viewkey_batch\static\app.js
 
 测试：`tests/` 10 个文件 164 例。重点：`test_web.py`（58 例，路由/调度/媒体/流代理/HLS 改写/滑块登录/文件名修复/状态自愈）、`test_downloader.py`（直链 httpx 下载与 Range 续传、不完整重试）、`test_parser.py`（标题过滤）、`test_crawler.py`（登录限制页）、`test_profiles.py`、`test_sites.py`。
 
-关键函数行号（`web.py`）：`current_site_id` :216、`site_entry_for_item` :222、`site_config_for_item` :252、`reconcile_download_state` :789、`download_one` :1071、`finish_download` :1219、`collect_downloads` :1670、`media` :1819、`open_local_file` :1833、`resolve_playable_stream` :1857、`play_info` :1907、`stream_media` :1923、`hls_resource` :1949、`scan_media_files` :2041、`valid_media_for_key` :2070、`repair_misnamed_media` :2086、`_rewrite_hls_playlist` :2158、`_proxy_media_request` :2203、`account_captcha` :2536、`account_slider_check` :2587、`account_login` :2622。
+关键函数行号（`web.py`）：`current_site_id` :216、`site_entry_for_item` :222、`site_config_for_item` :252、`auth_site_config` :263、`reconcile_download_state` :803、`download_one` :1085、`finish_download` :1233、`collect_downloads` :1684、`media` :1833、`open_local_file` :1847、`resolve_playable_stream` :1871、`play_info` :1921、`stream_media` :1937、`hls_resource` :1963、`scan_media_files` :2055、`valid_media_for_key` :2084、`repair_misnamed_media` :2100、`_rewrite_hls_playlist` :2172、`_proxy_media_request` :2217、`account_captcha` :2550、`account_slider_check` :2601、`account_login` :2636、`verify_login` :2720。
 
 ## 5. 关键流程
 
@@ -123,12 +123,14 @@ node --check src\viewkey_batch\static\app.js
 
 ### 5.6 账号登录（1.6.0 新增滑块）
 91porn 的 10 天内新视频对游客不返回播放源（页面提示「最新视频仅限登录用户观看…游客可以观看 10 天前的视频」）；旧版图片验证码登录页已改成**滑块拼图验证**。
-1. `GET /api/account/captcha`：`build_client` 新会话 → GET `/login.php` → GET `/slider_captcha.php?a=new&_=<ms>`（Referer=login.php）→ 返回 `{sid, mode:"slider", w,h,p,y,bg,piece}`（bg/piece 是 data URL）。拿不到滑块则回退 `captcha.php`（`mode:"image"`）。`_login_sessions[sid] = LoginSession(created, client, slider, verified)`（TTL 600s）。
+1. `GET /api/account/captcha`：**`auth_site_config()`（1.8.1：固定优先 91porn.com 的 classic 配置，与当前启用站点无关；91pinse 没有登录接口）** → `build_client` 新会话 → GET `/login.php` → GET `/slider_captcha.php?a=new&_=<ms>`（Referer=login.php）→ 返回 `{sid, mode:"slider", w,h,p,y,bg,piece}`（bg/piece 是 data URL）。拿不到滑块则回退 `captcha.php`（`mode:"image"`）。`_login_sessions[sid] = LoginSession(created, client, slider, verified)`（TTL 600s）。
 2. 前端 `bindSlider()`：拖 `#sliderKnob`，记录 `track=[[ms,x,dy],…]`，松手 POST `/api/account/slider/check` `{sid,x,track,dv}`；`dv` 由 `sliderDeviceToken()` 用浏览器 `screen/webgl/timezone/navigator.webdriver` 生成（btoa → base64url）。失败 `again` 时 600ms 后自动 `refreshCaptcha()`。
 3. `/api/account/slider/check` 把 `x`、`track` JSON、`dv` POST 到站点 `slider_captcha.php?a=check`（同一会话）；`ok` 时置 `entry.verified=True`。
-4. `/api/account/login`：`slider` 会话必须 `verified`；POST `login.php` 字段 `username/password/fingerprint/fingerprint2/action_login=Log In/submit=提交`（旧图片验证码额外带 `captcha_input`）；随后同会话 GET `/`，出现 `logout` 或「退出」才认为登录成功 → `save_session_cookies()` 写 Netscape `downloads/cookies.txt`；失败则根据返回 HTML 的「滑块/人机验证/验证码」「密码错误…」给出原因（**不能用登录页是否含 password/captcha 判断**，登录页本身就有这些词）。
+4. `/api/account/login`：`slider` 会话必须 `verified`；POST `login.php` 字段 `username/password/fingerprint/fingerprint2/action_login=Log In/submit=提交`（旧图片验证码额外带 `captcha_input`）；随后同会话 GET **`/index.php`**（会跟随 302，可能是 `email_verify.php`），出现 `logout` 或「退出」才认为登录成功 → `save_session_cookies()` 写 Netscape `downloads/cookies.txt`（**1.8.1 修复：之前 GET `/` 是 18 岁提示页，永远判失败**）；失败则根据返回 HTML 的「滑块/人机验证/验证码」「密码错误…」给出原因（**不能用登录页是否含 password/captcha 判断**，登录页本身就有这些词）。
 5. 设置中心还保留「粘贴浏览器导出的 Cookie」入口（`POST /api/account/cookies`），可直接绕过内置登录。
-6. 其它接口：`/api/account`（有无 cookie）、`/api/account/verify`（GET 首页看 logout/退出）、`DELETE /api/account/cookies`。
+6. 其它接口：`/api/account`（有无 cookie）、`/api/account/verify`（1.8.1：用 `auth_site_config()` GET `/index.php` 看 logout/退出）、`DELETE /api/account/cookies`。
+7. **每日观看上限**：页面出现「注册未满 7 天的账号每天最多观看 10 个最新视频，您今天已达上限。5 天前的视频不受限制。」时没有播放源；`parser.view_limit_reached()` + `crawler.VIEW_LIMIT_HINT` 给出明确提示（等明天 / 换老账号 / 5 天前的视频不受限）。
+8. 实测（1.8.1，临时数据目录，用户账号 `baibaishow`）：滑块相关匹配 x=197 → check「验证通过」→ login 成功（11 条 Cookie）→ `/api/account/verify`「已登录」。用户浏览器手动复制的 `downloads/cookies.txt` 也有效（`/index.php` 有用户名+退出）。
 
 ### 5.7 调度 / 多站点 / 配置
 - 全局单 FIFO 队列 `DownloadScheduler`（单并发上限=settings.workers）：3 个入口全走 `enqueue`；`deferred` 冷却回队尾；`should_stop` 暂停/删除协作中断；启动不自动下载（`Store._load` 把 queued/downloading 改 paused；`reconcile_download_state` 把完整文件标 completed 并先跑 `repair_misnamed_media()`）。
@@ -146,15 +148,17 @@ node --check src\viewkey_batch\static\app.js
 
 ## 6. 已知问题与待办（接手后先看）
 
-### P0 · 用户开着 1.7.0 旧窗口
-- 用户开着一个 1.7.0 的旧窗口（启动于 20:40；根目录 exe 已替换为 1.8.0，原文件改名为 `91Fetch-1.7.0-old.exe`）→ 关掉重新双击 `91Fetch.exe` 才用上 1.8.0（LOGO / 下载任务站点归属与徽标 / 可点汇总筛选 / 下载任务右键菜单）。
-- 用户已登录（`downloads/cookies.txt` 2,066 B，21:05 更新）；当前激活站点 **切回 `91porn-com`**（classic，`site.json` base_url=`https://91porn.com`）；数据：98 completed / 0 failed / 0 paused；`videos/` 98 mp4 + 2 `.part` 残留（约 7,551 MB），catalog 6,188 行。
-- 「切站点影响旧任务下载」的根因已修（1.8.0）：`VideoItem.site_id` 在采集/入队时记录；旧数据按 `page_url` 域名推断；`download_one`、`resolve_playable_stream`（在线播放）、`collect_downloads`（缩略图）、`_item_payload`（目录对齐）都改用 `site_config_for_item(item)`（该条目自己站点的 base_url+rules）。单测 `test_site_config_for_item_uses_items_own_site_not_active`、`test_collect_downloads_marks_item_site_when_active_site_differs` 已覆盖；真机验证方式：切到 91pinse 后对一个 91porn 任务点下载/在线播放，仍应使用 classic 规则。
+### P0 · 已解决（1.8.1）：登录界面「登录不上」+ 新账号每日观看上限
+- 用户反馈与排查结论：① 内置登录一直用「当前启用站点」配置——当时启用的是 91pinse（没有 login.php/captcha.php/slider_captcha.php，404），所以拿不到滑块题；② 登录成功判定与 `/api/account/verify` 都去检查 `/`，但 91porn 的 `/` 是 18 岁提示页（2724 字节，没有退出/登录链接），永远判「未登录」且不保存 Cookie。1.8.1 新增 `auth_site_config()`（固定优先 91porn.com，与启用站点无关）并改为 GET `/index.php` 判定；`/api/account/verify` 同理。
+- 已用用户提供的账号 `baibaishow` 在临时数据目录实测通过：滑块题（相关匹配定位 x=197）→ `slider_captcha.php?a=check` 返回「验证通过」→ `POST login.php` 成功（11 条 Cookie）→ `/api/account/verify` 返回「已登录」。
+- 用户手动从浏览器复制的 `downloads/cookies.txt` 实测有效（`/index.php` 显示用户名 + 退出）——不必重新登录。
+- **在线播放 9196c585185ef7d9b1f1 失败的真实原因**：该视频是今天（2026-12-23）添加的，页面提示「注册未满 7 天的账号每天最多观看 10 个最新视频，您今天已达上限。5 天前的视频不受限制。」旧代码没识别这句，误报「未解析出视频直链：站点页面结构可能已变化」。1.8.1 新增 `view_limit_reached()` + `Crawler.resolve` 的明确提示 `VIEW_LIMIT_HINT`；等明天额度重置 / 换一个注册超过 7 天的老账号 / 看 5 天前（或更早）的视频即可。这不是解析规则坏了。
 
 ### P1 · 待验证 / 说明
-- 91pinse 的 HLS 在线预览（m3u8 改写 + `/api/hls` 代理 + hls.js）仍没有专门做 pinse 实站实测；91pinse 没有 `login.php`/`captcha.php`/`slider_captcha.php`（404），内置滑块登录只对 91porn.com 有效。
+- 91pinse 的 HLS 在线预览（m3u8 改写 + `/api/hls` 代理 + hls.js）仍没有专门做 pinse 实站实测。
+- 登录后的首页可能被站点重定向到 `email_verify.php`（本次新登录的临时会话就跳到了邮件验证页）；`account_login` 现在看 `/index.php`（跟随重定向）里的「退出」判定，已实测 OK；若站点以后调整验证流程需再看。
 - 「打开本地文件」的后端 `POST /api/open-file` 用 mock 的 `os.startfile` 单测过（`test_open_file_endpoint_uses_system_default_player`），没有在真机上实际点开（点一下会启动系统默认播放器窗口）；可让用户试一下。
-- 新 exe 图标：PyInstaller 日志有 `Copying icon to EXE`、`desktop.py` 启动无报错（冒烟通过）；可右键 exe → 属性 → 图标核对一下视觉效果。
+- 新 exe 图标：PyInstaller 日志有 `Copying icon to EXE`、`desktop.py` 启动无报错（冒烟通过）；可右键 exe → 属性 → 图标核对视觉效果。
 
 ### P2 · 其它
 - 根目录有三个旧 exe 可删：`91Fetch-1.3.0-old.exe`（71,044,638 B）、`91Fetch-1.6.0-old.exe`（71,053,489 B）、`91Fetch-1.7.0-old.exe`（71,055,660 B）（都被 `.gitignore` 的 `/*.exe` 忽略）。
@@ -187,6 +191,9 @@ node --check src\viewkey_batch\static\app.js
 19. **播放器键盘不要重复绑定**：Chromium 的 `<video controls>` 原生就处理空格（播放/暂停）与 ↑/↓（音量 ±5%）；再绑就会「按一下切两次」。原生 ←/→ 只跳 1%（6 秒视频跳 0.06 秒），所以 ←/→ 由页面统一改成 ±5 秒（`preventDefault` 压掉原生微小跳转）；视频失焦（点过弹窗空白）时空格/↑/↓ 由页面兜底 0.05 步进；打开播放器后 `video.focus()`。
 20. **WebView2 原生 `confirm()` 的标题会带 `127.0.0.1:端口 显示` 且贴页顶**：所有确认都改用页面内 `uiConfirm()`（`#confirmModal`，屏幕居中，Esc 取消/Enter 确定），不要再用 `window.confirm`。
 21. **91pinse 没有登录接口**：`/login.php`、`/captcha.php`、`/slider_captcha.php` 都 404；滑块登录只对 91porn.com 有用。切站点时 `site.json` 会被整份替换（`site_book`），当前 `site.json` 是 pinse 配置；`prefer_hd=true`。
+22. **91porn 的 `/` 是 18 岁提示页**（2724 字节，无「退出/登录」）：判断登录状态/登录成功必须 GET `/index.php`（会跟随重定向，可能到 `email_verify.php`）；只看 `/` 会永远「未登录」，登录成功后也不保存 Cookie（1.8.1 已修）。
+23. **内置账号登录固定用 91porn.com（`auth_site_config()`）**，不能用当前启用站点：启用站点是 91pinse 时没有 login.php/captcha.php/slider_captcha.php（404），登录界面拿不到滑块题（1.8.1 已修）。
+24. **新账号每日观看上限**：页面文案「注册未满 7 天的账号每天最多观看 10 个最新视频，您今天已达上限。5 天前的视频不受限制。」→ 页面没有播放源；`view_limit_reached` / `VIEW_LIMIT_HINT` 已明确提示，别误判成页面结构变化（1.8.1）。
 
 ## 8. 构建 / 提交 / 发布流程
 
@@ -209,15 +216,14 @@ $env:VIEWKEY_DATA_DIR='...临时数据目录...'; .\91Fetch.exe; Get-Content $en
 
 ## 9. 交接前已核对的清单
 
-- [x] `git status` 干净，`HEAD = cb09eba`（本报告提交后 +1），`main` 领先 `origin/main` 17 个本地提交（未推送）
-- [x] `pyproject.toml` / `__init__.py` 版本 = `1.8.0`
-- [x] `.venv/Scripts/python.exe -m pytest tests -q` → `171 passed`
+- [x] `git status` 干净，`HEAD = 2dcf101`（本报告提交后 +1），`main` 领先 `origin/main` 18 个本地提交（未推送）
+- [x] `pyproject.toml` / `__init__.py` 版本 = `1.8.1`
+- [x] `.venv/Scripts/python.exe -m pytest tests -q` → `173 passed`
 - [x] `node --check src/viewkey_batch/static/app.js` 通过
-- [x] 根目录 `91Fetch.exe` = `dist/91Fetch.exe`（1.8.0 构建，71,163,690 B，21:06；PyInstaller 日志 `Copying icon to EXE`）；冒烟通过（title=91Fetch、nav=3、exit 0）
-- [x] 真实浏览器（ego-browser）实测 1.8.0：下载汇总 6 个按钮可点筛选（完成/暂停/失败/全部正确）、下载行站点徽标（91porn.com / 91pinse）、已完成右键「播放（本地 /api/media）/ 打开本地文件」、未完成右键「在线播放 / 继续下载（Toast 已加入下载队列）」、LOGO 品牌位与 favicon 生效
-- [x] 用户已登录（`cookies.txt` 2,066 B，21:05）；当前 98 completed / 0 failed / 0 paused，激活站点切回 91porn-com（classic）
+- [x] 根目录 `91Fetch.exe` = `dist/91Fetch.exe`（1.8.1 构建，71,163,732 B，21:32；PyInstaller 日志 `Copying icon to EXE`）；冒烟通过（title=91Fetch、nav=3、exit 0）
+- [x] 真实登录实测 1.8.1（临时数据目录，用户账号 `baibaishow`）：滑块相关匹配 → check「验证通过」→ login 成功（11 条 Cookie）→ `/api/account/verify`「已登录」；用户手动复制的 `downloads/cookies.txt` 也实测有效（`/index.php` 有用户名+退出）
+- [x] 在线播放 9196c585… 失败原因已定位：今日新增视频 + 新账号每日 10 个最新视频上限已到（页面提示），1.8.1 已给出明确提示
 - [x] 未 push、未打新 tag、未发新 Release（最后一次发布仍是 v1.1.15）
-- [ ] 用户正开着 1.7.0 旧窗口（根目录 exe 已换 1.8.0）→ 需关掉重新双击 `91Fetch.exe` 才生效
 - [ ] 当前激活站点 91pinse 的 HLS 在线预览未做专门实测（分片 / 拖动 / AES）
 - [ ] 「打开本地文件」真机实际弹窗未测（后端用 mock 单测）；exe 图标视觉效果未逐像素核对
 
