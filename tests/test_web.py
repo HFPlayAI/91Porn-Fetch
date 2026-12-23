@@ -21,7 +21,7 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=45" in response.text
+    assert "app.js?v=46" in response.text
     assert "/static/logo.png" in response.text
     assert "downloadContextMenu" in response.text
     assert 'data-filter="all"' in response.text

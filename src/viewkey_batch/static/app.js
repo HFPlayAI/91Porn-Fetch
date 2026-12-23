@@ -492,6 +492,20 @@ function uiConfirm(message, {title = "请确认", okText = "确定", cancelText 
   });
 }
 
+function openHelpModal() {
+  const modal = $("#helpModal");
+  if (!modal) return;
+  closeVideoContextMenu();
+  closeDownloadContextMenu();
+  modal.classList.remove("hidden");
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeHelpModal() {
+  const modal = $("#helpModal");
+  if (modal) modal.classList.add("hidden");
+}
+
 // 侧栏任务分类的统一筛选规则，工具栏全选也复用
 function downloadsMatchingFilter(filter) {
   return state.downloads.filter(item => {
@@ -1310,6 +1324,7 @@ async function testProxy() {
 function setView(view, {sync = true, replace = false} = {}) {
   closeVideoContextMenu();
   closeDownloadContextMenu();
+  closeHelpModal();
   closePlayer();
   state.activeView = view;
   document.querySelectorAll(".side-nav-item").forEach(tab => tab.classList.toggle("active", tab.dataset.view === view));
@@ -1549,6 +1564,11 @@ document.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem("viewkey-theme", next);
     if (window.lucide) lucide.createIcons();
   });
+  $("#helpButton").addEventListener("click", openHelpModal);
+  $("#helpCloseButton").addEventListener("click", closeHelpModal);
+  $("#helpModal").addEventListener("click", event => {
+    if (event.target.closest("[data-help-close]")) closeHelpModal();
+  });
   $("#playerCloseButton").addEventListener("click", closePlayer);
   $("#playerModal").addEventListener("click", event => {
     if (event.target.closest("[data-player-close]") || event.target.id === "playerModal") closePlayer();
@@ -1618,6 +1638,11 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("scroll", () => { closeVideoContextMenu(); closeDownloadContextMenu(); }, true);
   window.addEventListener("resize", () => { closeVideoContextMenu(); closeDownloadContextMenu(); });
   document.addEventListener("keydown", event => {
+    const helpModal = $("#helpModal");
+    if (helpModal && !helpModal.classList.contains("hidden")) {
+      if (event.key === "Escape") closeHelpModal();
+      return;
+    }
     if (!$("#confirmModal").classList.contains("hidden")) return;
     const downloadMenu = $("#downloadContextMenu");
     if (event.key === "Escape" && downloadMenu && !downloadMenu.classList.contains("hidden")) {

@@ -8,10 +8,10 @@
   <script>
     document.documentElement.dataset.theme = localStorage.getItem("viewkey-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=45">
+  <link rel="stylesheet" href="/static/styles.css?v=46">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
   <script src="/static/vendor/hls.min.js?v=1" defer></script>
-  <script src="/static/app.js?v=45" defer></script>
+  <script src="/static/app.js?v=46" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -19,6 +19,9 @@
       <span class="brand-mark"><img src="/static/logo.png" alt="91Fetch"></span>
       <div><strong>91Fetch</strong><span>视频采集与批量下载</span></div>
     </div>
+    <button type="button" class="help-button" id="helpButton" title="软件使用说明">
+      <i data-lucide="circle-help"></i><span>使用说明</span>
+    </button>
     <div class="topbar-center">
       <div class="search-box" id="searchBox">
         <i data-lucide="search"></i>
@@ -296,6 +299,20 @@
       <div class="confirm-actions">
         <button type="button" class="ghost-button" id="confirmCancelButton" data-confirm-cancel>取消</button>
         <button type="button" class="download-button" id="confirmOkButton">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="helpModal" class="confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="confirm-backdrop" data-help-close></div>
+    <div class="confirm-dialog help-dialog">
+      <strong id="helpTitle" class="confirm-title">软件使用说明</strong>
+      <ol class="help-list">
+        <li>软件使用须挂梯子，使用前需在设置中心里配置本地代理。</li>
+        <li>91PORN 对账号有要求，观看和下载都受自身账号影响；推荐使用 91PINSE 站点，无账号登录需求，观看和下载不受影响。</li>
+      </ol>
+      <div class="confirm-actions">
+        <button type="button" class="download-button" id="helpCloseButton">我知道了</button>
       </div>
     </div>
   </div>
