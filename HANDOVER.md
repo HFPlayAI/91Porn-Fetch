@@ -187,7 +187,7 @@ node --check src\viewkey_batch\static\app.js
 14. **PyInstaller**：`--windowed` 下 `sys.stdout/stderr` 为 None（desktop 已重定向 devnull）；必须 `collect_all('webview'/'yt_dlp'/'imageio_ffmpeg')` + `collect_submodules('uvicorn')` + 静态资源与 `site.example.json`；用 `91Fetch.spec` 重打最省事。运行中的 exe 不能被覆盖（可改名让位后复制新 exe）。
 15. **数据目录跟着 exe**：`dist/91Fetch.exe` 单独运行会在 `dist/` 下新建 `downloads`；要给用户用根目录 `91Fetch.exe`（沿用现有数据）。
 16. **HLS 代理安全**：`/api/hls?u=` 只允许该 key 播放列表/直链出现过的域名（`_hls_hosts`），不要放开成任意 URL 代理。
-17. **前端缓存串**：改 `app.js`/`styles.css` 后把 `index.html` 的 `?v=45` +1，并同步 `tests/test_web.py` 的断言（当前断言 `app.js?v=45`）。
+17. **前端缓存串**：改 `app.js`/`styles.css` 后把 `index.html` 的 `?v=46` +1，并同步 `tests/test_web.py` 的断言（当前断言 `app.js?v=46`）。
 18. **不要让两个实例共用同一 downloads/**：网页模式 8765 与桌面 exe 同时跑会抢 `state.json`；交付时用桌面 exe 即可。
 19. **播放器键盘不要重复绑定**：Chromium 的 `<video controls>` 原生就处理空格（播放/暂停）与 ↑/↓（音量 ±5%）；再绑就会「按一下切两次」。原生 ←/→ 只跳 1%（6 秒视频跳 0.06 秒），所以 ←/→ 由页面统一改成 ±5 秒（`preventDefault` 压掉原生微小跳转）；视频失焦（点过弹窗空白）时空格/↑/↓ 由页面兜底 0.05 步进；打开播放器后 `video.focus()`。
 20. **WebView2 原生 `confirm()` 的标题会带 `127.0.0.1:端口 显示` 且贴页顶**：所有确认都改用页面内 `uiConfirm()`（`#confirmModal`，屏幕居中，Esc 取消/Enter 确定），不要再用 `window.confirm`。
