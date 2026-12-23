@@ -1255,7 +1255,7 @@ class _LoginFakeSession:
             })
         if "captcha.php" in url:
             return _LoginFakeResponse(content=b"PNG", headers={"content-type": "image/png"})
-        if url.endswith("/"):
+        if url.endswith("/") or url.endswith("/index.php"):
             return _LoginFakeResponse(text="<a>退出</a>" if self.logged_in else "<a>登录</a>")
         return _LoginFakeResponse(text="<html>login</html>")
 

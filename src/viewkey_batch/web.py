@@ -260,6 +260,20 @@ def site_config_for_item(item: VideoItem) -> SiteConfig:
     return SiteConfig.load(CONFIG_PATH)
 
 
+def auth_site_config() -> SiteConfig:
+    """内置账号登录/校验用的站点配置：优先 91porn.com（只有它有 login.php 与滑块验证）。
+
+    当前启用站点是 91pinse 等没有登录入口的站点时，登录/校验也照常走 91porn.com。
+    """
+    for entry in site_book().snapshot():
+        if "91porn.com" in urlparse(entry.base_url).netloc.lower() and entry.rules:
+            try:
+                return site_config_from_entry(entry)
+            except (TypeError, ValueError):
+                pass
+    return SiteConfig.load(CONFIG_PATH)
+
+
 def align_to_site(url: str, config: SiteConfig) -> str:
     """切换镜像站点后，把旧域名下的页面地址对齐到当前站点。
 
@@ -2535,7 +2549,7 @@ def account_status() -> dict:
 @app.get("/api/account/captcha")
 def account_captcha() -> dict:
     """新建登录会话：站点用滑块验证码时返回滑块题，老站点回退图片验证码。"""
-    config = SiteConfig.load(CONFIG_PATH)
+    config = auth_site_config()
     # 复用带限速和重试的会话客户端：站点时常瞬断 TLS 连接，裸 httpx 单次请求会直接失败
     session = build_client(config, {}, app_proxy())
     try:
@@ -2591,7 +2605,7 @@ def account_slider_check(request: SliderCheckRequest) -> dict:
         entry = _login_sessions.get(request.sid)
     if entry is None:
         raise HTTPException(400, "验证码会话已过期，请刷新验证码后重试")
-    config = SiteConfig.load(CONFIG_PATH)
+    config = auth_site_config()
     data = {
         "x": f"{request.x:g}",
         "track": json.dumps(request.track, ensure_ascii=False, separators=(",", ":")),
@@ -2628,7 +2642,7 @@ def account_login(request: LoginRequest) -> dict:
     if entry.slider and not entry.verified:
         return {"ok": False, "message": "请先拖动滑块完成验证"}
     session = entry.client
-    config = SiteConfig.load(CONFIG_PATH)
+    config = auth_site_config()
     fingerprint = uuid.uuid4().hex
     data = {
         "username": request.username,
@@ -2655,7 +2669,7 @@ def account_login(request: LoginRequest) -> dict:
     # 用同一会话打开首页，看到「退出」才算真登录成功
     logged_in = False
     try:
-        home = session.get(urljoin(config.base_url, "/"))
+        home = session.get(urljoin(config.base_url, "/index.php"))
         logged_in = "logout" in home.text.lower() or "退出" in home.text
     except (httpx.HTTPError, RuntimeError):
         logged_in = False
@@ -2704,12 +2718,12 @@ def clear_cookies() -> dict:
 
 @app.post("/api/account/verify")
 def verify_login() -> dict:
-    config = SiteConfig.load(CONFIG_PATH)
+    config = auth_site_config()
     cookies = app_cookies()
     if not cookies:
         return {"logged_in": False, "has_cookies": False, "cookie_count": 0, "message": "尚未登录"}
     with build_client(config, cookies, app_proxy()) as client:
-        response = client.get(urljoin(config.base_url, "/"))
+        response = client.get(urljoin(config.base_url, "/index.php"))
         response.raise_for_status()
     html = response.text
     logged_in = "logout" in html.lower() or "退出" in html

@@ -1,5 +1,15 @@
 # 更新记录
 
+## 1.8.1
+
+这一版修「账号登录界面登录不上」与「最新视频在线播放失败时的报错不准确」。
+
+- **登录/检测固定走 91porn.com**：此前 `account_captcha` / `account_slider_check` / `account_login` / `verify_login` 用「当前启用站点」的配置——启用站点是 91pinse（没有 `login.php` / `captcha.php` / `slider_captcha.php`，实测 404）时，设置中心登录永远拿不到验证码。新增 `auth_site_config()`：优先取站点列表里的 91porn.com（classic）配置，不受当前启用站点影响
+- **登录成功判定改看 `/index.php`**：91porn 的 `/` 是 18 岁提示页，没有「退出/登录」链接，旧检查永远判为未登录（也不保存 Cookie）。`account_login` 与 `/api/account/verify` 都改为访问 `/index.php` 检查「退出/logout」
+- **识别新账号每日观看上限**：页面提示「注册未满 7 天的账号每天最多观看 10 个最新视频，您今天已达上限。5 天前的视频不受限制。」之前没识别这句，`/api/play` 误报「未解析出视频直链：站点页面结构可能已变化」。现在 `view_limit_reached()` + `Crawler.resolve` 直接给出明确提示（等明天 / 换老账号 / 5 天前的视频不受限）
+- 实测（用用户提供的账号，在临时数据目录里，不覆盖其 cookies）：滑块题通过（验证通过）→ 登录成功（11 条 Cookie）→ `/api/account/verify` 返回「已登录」；同时确认用户手动从浏览器复制的 `downloads/cookies.txt` 有效（`/index.php` 可见用户名与「退出」）
+- 测试 `173 passed`（新增每日上限、登录站点优先两例）
+
 ## 1.8.0
 
 这一版换上「91」LOGO，并让下载任务彻底和当前启用站点解绑；下载管理页的统计条、右键菜单也补齐了。

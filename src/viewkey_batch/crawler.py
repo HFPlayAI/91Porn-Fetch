@@ -11,7 +11,7 @@ import httpx
 
 from .http import RateLimitedClient
 from .models import SiteConfig, VideoItem
-from .parser import parse_added_date, parse_listing, parse_video_page, requires_login
+from .parser import parse_added_date, parse_listing, parse_video_page, requires_login, view_limit_reached
 
 
 log = logging.getLogger(__name__)
@@ -19,6 +19,10 @@ log = logging.getLogger(__name__)
 LOGIN_REQUIRED_HINT = (
     "该视频仅限登录用户观看（游客只能观看 10 天前的视频），"
     "请先在设置中心登录账号或粘贴 Cookie 后重试"
+)
+VIEW_LIMIT_HINT = (
+    "当前账号注册未满 7 天，每天最多观看 10 个最新视频，今天已达上限"
+    "（5 天前的视频不受限制；可以明天再试、换一个老账号，或在浏览器里观看）"
 )
 
 
@@ -99,6 +103,8 @@ class Crawler:
                     if visible:
                         hint = f"{hint}（添加时间 {added}，游客最早 {visible} 可看；到期后点「重试」）"
                 raise RuntimeError(hint)
+            if view_limit_reached(response.text):
+                raise RuntimeError(VIEW_LIMIT_HINT)
             item = self.resolve_stream(item)
         return item
 

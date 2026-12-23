@@ -137,6 +137,19 @@ def requires_login(html: str) -> bool:
     return any(marker in text for marker in LOGIN_REQUIRED_MARKERS)
 
 
+VIEW_LIMIT_MARKERS = (
+    "注册未满 7 天",
+    "每天最多观看 10 个最新视频",
+    "您今天已达上限",
+)
+
+
+def view_limit_reached(html: str) -> bool:
+    """新账号每日观看上限：注册未满 7 天、每天最多看 10 个最新视频。"""
+    text = html or ""
+    return any(marker in text for marker in VIEW_LIMIT_MARKERS)
+
+
 def viewkey_from_url(url: str, config: SiteConfig | None = None) -> str:
     """从视频页地址里取出视频 ID。
 

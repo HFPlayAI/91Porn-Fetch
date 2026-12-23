@@ -121,3 +121,23 @@ def test_resolve_prefer_hd_falls_back_to_normal_page():
         )
     assert item.title == "普通标题"
     assert normal_route.call_count == 1
+
+
+@respx.mock
+def test_resolve_reports_daily_view_limit():
+    """新账号当天看满 10 个最新视频后页面没有播放源：要给出每日上限提示。"""
+    respx.get("https://example.test/view_video.php?viewkey=abc").mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                "<html><body><h4 class='login_register_header'>标题: 测试</h4>"
+                "<b>注册未满 7 天的账号每天最多观看 10 个最新视频，您今天已达上限。5 天前的视频不受限制。</b>"
+                "</body></html>"
+            ),
+        )
+    )
+    with RateLimitedClient(fast_config(), {}) as client:
+        with pytest.raises(RuntimeError, match="每天最多观看 10 个最新视频"):
+            Crawler(client, fast_config()).resolve(
+                VideoItem("https://example.test/view_video.php?viewkey=abc", "abc")
+            )

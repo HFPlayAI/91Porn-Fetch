@@ -233,6 +233,18 @@ def test_collect_downloads_marks_item_site_when_active_site_differs(site_env, tm
     assert entry["site_name"] == "91porn.com"
 
 
+def test_auth_site_config_prefers_91porn_when_active_is_pinse(site_env):
+    """内置账号登录/检测固定找 91porn.com（91pinse 没有 login.php），不受启用站点影响。"""
+    book = web.site_book()
+    pinse = book.add("91pinse", "https://91pinse.com", "pinse")
+    book.set_active(pinse.id)
+
+    config = web.auth_site_config()
+
+    assert "91porn.com" in config.base_url
+    assert config.stream_mode == "html"
+
+
 # ---- 代理设置 ----
 
 def test_settings_persist_proxy(site_env, tmp_path, monkeypatch):
