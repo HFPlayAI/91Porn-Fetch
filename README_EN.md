@@ -4,15 +4,43 @@ English | [简体中文](README.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-f5c542.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](https://www.python.org/)
-[![Version: 1.1.9](https://img.shields.io/badge/Version-1.1.9-e96b43.svg)](https://github.com/ChaosTechDev/91Fetch/releases)
+[![Version: 1.9.0](https://img.shields.io/badge/Version-1.9.0-e96b43.svg)](https://github.com/HFPlayAI/91Porn-Fetch/releases)
 
 ## About
 
-91Fetch is a local web application for browsing, collecting, and batch-downloading videos from the **91porn website**, designed to run directly on a Windows computer. It supports latest, currently popular, featured, daily ranking, monthly popular, most favorited, most discussed, HD, and original-video categories, along with author pages and custom listing URLs.
+91Fetch is a Windows desktop app for **91porn-family sites (91PORN / 91PINSE)**: the whole app is a single `91Fetch.exe` (native window via pywebview + WebView2) — no browser tab, no console window. Browse/search videos, stream online (MP4 / HLS through the app's local proxy), download single or batch (resume + global queue), play local files, and keep classic (91porn.com) and pinse (91pinse etc.) site profiles that can be switched in one click.
 
-Listings show titles, thumbnails, authors, durations, view counts, and viewkeys. Select one video or the whole visible page and add it to the download queue without leaving the catalog. 91Fetch resolves actual `.m3u8` or `.mp4` media URLs and uses yt-dlp for concurrent HLS fragments, retries, and resume support.
+Based on the upstream project: [https://github.com/ChaosTechDev/91Fetch](https://github.com/ChaosTechDev/91Fetch) with modifications.
 
-Project homepage: [https://github.com/ChaosTechDev/91Fetch](https://github.com/ChaosTechDev/91Fetch)
+## Usage
+
+### 1. Download and run
+- Download the single-file **`91Fetch-v1.9.0.exe`** (or newer) from [Releases](https://github.com/HFPlayAI/91Porn-Fetch/releases), put it in a **writable folder** and double-click — Python is not required.
+- Requires **64-bit Windows 10/11**; if the WebView2 Runtime is missing, install *Microsoft Edge WebView2 Runtime* once.
+- The exe is unsigned: on SmartScreen click "More info → Run anyway".
+- Data (catalog, settings, download state, login cookies, videos) lives next to the exe in `downloads/` and `site.json`; keep / copy them when upgrading or moving machines.
+
+### 2. Configure the proxy first (VPN required)
+- **A VPN is required.** Before use, set your local proxy in **Settings → Network Proxy** (e.g. `127.0.0.1:7897`) and run "Test connection".
+- Crawling, resolving, streaming, downloads, thumbnails and login all go through this proxy.
+
+### 3. Sites and accounts (91PINSE recommended)
+- **91PORN (91porn.com) is account-gated**: videos from the last 10 days need a logged-in account; accounts younger than 7 days can watch at most 10 newest videos per day. Log in via Settings → Account (slider captcha) or paste a browser-exported Cookie.
+- **91PINSE is recommended**: no login required, streaming and downloads are not affected. Switch sites from the top-bar site selector.
+- Download tasks remember their own site, so switching sites does not affect existing tasks.
+
+### 4. Basic usage
+- Browse categories on the left; the top-bar search works on every page (title / username / video ID / URL).
+- Click a video card to open the player: downloaded files play locally, others stream online; `Space` play/pause, `←/→` seek 5 s, `↑/↓` volume, `Esc` close.
+- Right-click a card → Download, or tick cards and click "下载所选".
+- Download manager: summary chips (all / downloading / queued / paused / completed / failed) are clickable filters; right-click completed tasks for Play / Open local file, unfinished tasks for Play online / Resume.
+- Settings: proxy, download folder, archive layout, parallel downloads, fragments, UI refresh, sites, account.
+
+### 5. Troubleshooting
+- Can't log in: make sure the active site is 91porn.com (91PINSE needs no login) and drag the slider piece exactly into the gap; or paste a browser Cookie.
+- "注册未满 7 天…今天已达上限": new-account daily limit of 10 newest videos; wait for tomorrow, use an older account, or watch older videos.
+- 403 / SSL / interrupted downloads: switch Clash node and resume; keep parallel downloads at 1–2.
+- Logs: `downloads/app.log`.
 
 ## Edition Differences
 
