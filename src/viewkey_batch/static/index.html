@@ -4,18 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>91Fetch</title>
+  <link rel="icon" type="image/png" href="/static/logo.png">
   <script>
     document.documentElement.dataset.theme = localStorage.getItem("viewkey-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=44">
+  <link rel="stylesheet" href="/static/styles.css?v=45">
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
   <script src="/static/vendor/hls.min.js?v=1" defer></script>
-  <script src="/static/app.js?v=44" defer></script>
+  <script src="/static/app.js?v=45" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark"><i data-lucide="clapperboard"></i></span>
+      <span class="brand-mark"><img src="/static/logo.png" alt="91Fetch"></span>
       <div><strong>91Fetch</strong><span>视频采集与批量下载</span></div>
     </div>
     <div class="topbar-center">
@@ -134,12 +135,12 @@
 
       <div id="downloadsView" class="hidden">
         <div class="download-summary">
-          <div><span>全部任务</span><strong id="totalTaskCount">0</strong></div>
-          <div><span>正在下载</span><strong id="downloadingCount">0</strong></div>
-          <div><span>等待中</span><strong id="queuedCount">0</strong></div>
-          <div><span>已暂停</span><strong id="pausedCount">0</strong></div>
-          <div><span>已完成</span><strong id="completedCount">0</strong></div>
-          <div><span>失败</span><strong id="failedCount">0</strong></div>
+          <button type="button" class="summary-filter" data-filter="all"><span>全部任务</span><strong id="totalTaskCount">0</strong></button>
+          <button type="button" class="summary-filter" data-filter="downloading"><span>正在下载</span><strong id="downloadingCount">0</strong></button>
+          <button type="button" class="summary-filter" data-filter="queued"><span>等待中</span><strong id="queuedCount">0</strong></button>
+          <button type="button" class="summary-filter" data-filter="paused"><span>已暂停</span><strong id="pausedCount">0</strong></button>
+          <button type="button" class="summary-filter" data-filter="completed"><span>已完成</span><strong id="completedCount">0</strong></button>
+          <button type="button" class="summary-filter" data-filter="failed"><span>失败</span><strong id="failedCount">0</strong></button>
           <div class="disk-usage"><span>已占空间</span><strong id="totalDiskUsage">0 B</strong></div>
         </div>
         <div class="download-selection-bar">
@@ -278,6 +279,13 @@
   <div id="videoContextMenu" class="context-menu hidden" role="menu">
     <button type="button" class="context-menu-item" data-context-action="play"><i data-lucide="play"></i><span>播放</span></button>
     <button type="button" class="context-menu-item" data-context-action="download"><i data-lucide="download"></i><span>下载</span></button>
+  </div>
+
+  <div id="downloadContextMenu" class="context-menu hidden" role="menu">
+    <button type="button" class="context-menu-item" data-download-action="play"><i data-lucide="play"></i><span>播放</span></button>
+    <button type="button" class="context-menu-item" data-download-action="open-file"><i data-lucide="folder-open"></i><span>打开本地文件</span></button>
+    <button type="button" class="context-menu-item" data-download-action="online"><i data-lucide="monitor-play"></i><span>在线播放</span></button>
+    <button type="button" class="context-menu-item" data-download-action="resume"><i data-lucide="download"></i><span>继续下载</span></button>
   </div>
 
   <div id="confirmModal" class="confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">

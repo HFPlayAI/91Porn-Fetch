@@ -31,6 +31,7 @@ Both editions share the site parser and download core, but their data directorie
 - Player keyboard controls: `Space` play/pause (native, single toggle), `←` / `→` seek back/forward 5 seconds, `↑` / `↓` volume, `Esc` close
 - Top-bar search and site switcher are always available on every page; the left sidebar stays pinned while content scrolls; confirmations use a centered in-app dialog without a 127.0.0.1 title
 - Right-click any video card for a context menu with Play / Download (shows Re-download when a file already exists and disables the item while queued)
+- Download tasks are independent of the active site: each task records its site (shown as a 91porn.com / 91pinse badge) and keeps using that site's rules after switching; summary counters (all / downloading / queued / paused / completed / failed) are clickable filters; right-click a completed task for Play / Open local file and an unfinished task for Play online / Resume download
 - Account login supports the new slider captcha; videos from the last 10 days require a logged-in session to stream or download (guests can only watch older videos), or paste a browser-exported Cookie in Settings
 - Select one or all videos and keep browsing after adding downloads
 - Queue additional downloads while another batch is running

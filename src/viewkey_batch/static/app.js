@@ -36,7 +36,7 @@ const state = {
   jobTimer: null,
   captchaSid: null,
   downloadSignature: "",
-  downloadFilter: "pending",
+  downloadFilter: "all",
   settingsSection: saved.settingsSection || "settingsAccount",
   sites: [],
   activeSiteId: "",
@@ -49,6 +49,7 @@ const state = {
   playerKind: "",
   hlsPlayer: null,
   contextKey: "",
+  downloadContextKey: "",
   prefetched: new Set(),
   prefetchTimer: null,
   slider: null,
@@ -389,6 +390,7 @@ function closePlayer() {
 function openVideoContextMenu(x, y, key) {
   const menu = $("#videoContextMenu");
   if (!menu) return;
+  closeDownloadContextMenu();
   state.contextKey = key;
   const status = state.statuses[key];
   const downloaded = state.downloadedKeys.has(key) || status?.state === "completed";
@@ -414,6 +416,43 @@ function closeVideoContextMenu() {
   const menu = $("#videoContextMenu");
   if (menu) menu.classList.add("hidden");
   state.contextKey = "";
+}
+
+function closeDownloadContextMenu() {
+  const menu = $("#downloadContextMenu");
+  if (menu) menu.classList.add("hidden");
+  state.downloadContextKey = "";
+}
+
+function openDownloadContextMenu(x, y, key) {
+  const menu = $("#downloadContextMenu");
+  if (!menu) return;
+  const item = state.downloads.find(entry => entry.viewkey === key);
+  if (!item) return;
+  closeVideoContextMenu();
+  state.downloadContextKey = key;
+  const completed = item.state === "completed";
+  const busy = item.state === "downloading" || item.state === "queued";
+  menu.querySelectorAll("[data-download-action]").forEach(button => {
+    const action = button.dataset.downloadAction;
+    if (action === "play" || action === "open-file") {
+      button.classList.toggle("hidden", !completed);
+    } else if (action === "online") {
+      button.classList.toggle("hidden", completed);
+    } else if (action === "resume") {
+      button.classList.toggle("hidden", completed);
+      button.disabled = busy;
+      const label = button.querySelector("span");
+      if (label) label.textContent = busy ? "已在下载队列" : "继续下载";
+    }
+  });
+  menu.classList.remove("hidden");
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  if (window.lucide) lucide.createIcons();
 }
 
 function uiConfirm(message, {title = "请确认", okText = "确定", cancelText = "取消"} = {}) {
@@ -457,9 +496,11 @@ function uiConfirm(message, {title = "请确认", okText = "确定", cancelText 
 function downloadsMatchingFilter(filter) {
   return state.downloads.filter(item => {
     switch (filter) {
+      case "all": return true;
       case "pending": return item.state !== "completed";
       case "downloading": return item.state === "downloading";
       case "queued": return item.state === "queued";
+      case "paused": return item.state === "paused";
       case "failed": return item.state === "failed";
       case "completed": return item.state === "completed";
       default: return true;
@@ -479,6 +520,9 @@ function updateDownloadSidebar(counts) {
 
 function renderDownloads(totalSize = 0) {
   const visibleDownloads = downloadsMatchingFilter(state.downloadFilter);
+  document.querySelectorAll(".download-summary .summary-filter").forEach(button => {
+    button.classList.toggle("active", button.dataset.filter === state.downloadFilter);
+  });
   const counts = {queued: 0, downloading: 0, completed: 0, failed: 0, paused: 0, ...state.downloadCounts};
   $("#totalTaskCount").textContent = counts.queued + counts.downloading + counts.paused + counts.completed + counts.failed;
   $("#queuedCount").textContent = counts.queued;
@@ -514,15 +558,18 @@ function renderDownloads(totalSize = 0) {
   $("#removeDownloadsButton").disabled = state.downloadSelected.size === 0;
   $("#downloadSelectedButton").disabled = state.downloadSelected.size === 0;
 
-  const signature = state.downloads.map(item => item.viewkey).join("|");
+  const signature = state.downloads.map(item => `${item.viewkey}:${item.site_id || ""}`).join("|");
   if (signature !== state.downloadSignature) {
     state.downloadSignature = signature;
     $("#downloadList").innerHTML = state.downloads.map(item => `
     <div class="download-row ${escapeHtml(item.state)}" data-key="${escapeHtml(item.viewkey)}" data-action-state="">
       <label class="check-control download-row-select" title="选择任务"><input class="download-checkbox" data-key="${escapeHtml(item.viewkey)}" type="checkbox"><span></span></label>
       <div class="download-thumb"><img src="${escapeHtml(thumbUrl(item.thumbnail_url))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.classList.add('is-hidden')"></div>
-      <div class="download-info">
-        <strong class="download-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.viewkey)}</strong>
+        <div class="download-info">
+          <div class="download-title-line">
+            <strong class="download-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.viewkey)}</strong>
+            ${item.site_name ? `<span class="download-site-badge" title="任务所属站点">${escapeHtml(item.site_name)}</span>` : ""}
+          </div>
         <span class="download-meta"><span class="meta-size"></span><span class="meta-sep" hidden>·</span><span class="meta-duration"></span><span class="meta-sep" hidden>·</span><span class="meta-extra"></span></span>
         <div class="row-progress"><span style="width:${item.percent || 0}%"></span></div>
       </div>
@@ -540,6 +587,13 @@ function renderDownloads(totalSize = 0) {
     if (!row) return;
     row.classList.toggle("hidden", !visibleDownloads.some(entry => entry.viewkey === item.viewkey));
     row.classList.toggle("failed", item.state === "failed");
+    if (!row.dataset.ctxBound) {
+      row.dataset.ctxBound = "1";
+      row.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        openDownloadContextMenu(event.clientX, event.clientY, row.dataset.key);
+      });
+    }
     row.querySelector(".download-checkbox").checked = state.downloadSelected.has(item.viewkey);
     const metaSize = row.querySelector(".meta-size");
     const metaDuration = row.querySelector(".meta-duration");
@@ -1255,6 +1309,7 @@ async function testProxy() {
 
 function setView(view, {sync = true, replace = false} = {}) {
   closeVideoContextMenu();
+  closeDownloadContextMenu();
   closePlayer();
   state.activeView = view;
   document.querySelectorAll(".side-nav-item").forEach(tab => tab.classList.toggle("active", tab.dataset.view === view));
@@ -1527,13 +1582,48 @@ document.addEventListener("DOMContentLoaded", () => {
       toast(`已加入下载队列：${job.total ?? 1} 个任务`);
     } catch (error) { toast(error.message, true); }
   });
+  $("#downloadContextMenu").addEventListener("click", async event => {
+    const button = event.target.closest("[data-download-action]");
+    if (!button || button.disabled) return;
+    const key = state.downloadContextKey;
+    const action = button.dataset.downloadAction;
+    closeDownloadContextMenu();
+    if (!key) return;
+    if (action === "play" || action === "online") {
+      openPlayer(key);
+      return;
+    }
+    if (action === "open-file") {
+      try {
+        const result = await api("/api/open-file", {method: "POST", body: JSON.stringify({key})});
+        toast(`已用系统默认程序打开：${result.file_name || "本地视频"}`);
+      } catch (error) { toast(error.message, true); }
+      return;
+    }
+    if (action === "resume") {
+      try {
+        const job = await api("/api/downloads", {
+          method: "POST",
+          body: JSON.stringify({viewkeys: [key], workers: state.settings?.workers || 2, fragments: state.settings?.fragments || 4}),
+        });
+        watchJob(job);
+        toast(`已加入下载队列：${job.total ?? 1} 个任务`);
+      } catch (error) { toast(error.message, true); }
+    }
+  });
   document.addEventListener("pointerdown", event => {
     if (!event.target.closest("#videoContextMenu")) closeVideoContextMenu();
+    if (!event.target.closest("#downloadContextMenu")) closeDownloadContextMenu();
   });
-  window.addEventListener("scroll", closeVideoContextMenu, true);
-  window.addEventListener("resize", closeVideoContextMenu);
+  window.addEventListener("scroll", () => { closeVideoContextMenu(); closeDownloadContextMenu(); }, true);
+  window.addEventListener("resize", () => { closeVideoContextMenu(); closeDownloadContextMenu(); });
   document.addEventListener("keydown", event => {
     if (!$("#confirmModal").classList.contains("hidden")) return;
+    const downloadMenu = $("#downloadContextMenu");
+    if (event.key === "Escape" && downloadMenu && !downloadMenu.classList.contains("hidden")) {
+      closeDownloadContextMenu();
+      return;
+    }
     const contextMenu = $("#videoContextMenu");
     if (event.key === "Escape" && contextMenu && !contextMenu.classList.contains("hidden")) {
       closeVideoContextMenu();
@@ -1645,7 +1735,7 @@ document.addEventListener("DOMContentLoaded", () => {
       : state.downloadSelected.delete(item.viewkey));
     renderDownloads(Number($("#totalDiskUsage").dataset.bytes || 0));
   });
-  document.querySelectorAll("#downloadFilterSection .category-item").forEach(button => button.addEventListener("click", () => {
+  document.querySelectorAll("#downloadFilterSection .category-item, .download-summary .summary-filter").forEach(button => button.addEventListener("click", () => {
     state.downloadFilter = button.dataset.filter;
     $("#selectAllDownloads").checked = false;
     applyControlState();

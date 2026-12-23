@@ -14,6 +14,8 @@ from logging.handlers import RotatingFileHandler
 import os
 import re
 import socket
+import subprocess
+import sys
 import threading
 import uuid
 import webbrowser
@@ -211,6 +213,53 @@ def site_hosts() -> set[str]:
     return hosts
 
 
+def current_site_id() -> str:
+    """当前启用站点在 sites.json 里的 id（新采集/入队的条目记这个）。"""
+    active = site_book().active()
+    return active.id if active is not None else ""
+
+
+def site_entry_for_item(item: VideoItem, entries: list | None = None):
+    """找到条目所属的站点：先按记录下来的 site_id，旧数据按 page_url 域名推断。"""
+    entries = entries if entries is not None else site_book().snapshot()
+    wanted = getattr(item, "site_id", "") or ""
+    if wanted:
+        for entry in entries:
+            if entry.id == wanted:
+                return entry
+    try:
+        host = urlparse(item.page_url).netloc.lower()
+    except ValueError:
+        host = ""
+    if host:
+        for entry in entries:
+            if urlparse(entry.base_url).netloc.lower() == host:
+                return entry
+    # 既没有 site_id、域名也不在站点列表里（例如同一站点换了基线域名）：归当前启用站点
+    try:
+        return site_book().active()
+    except Exception:
+        return None
+
+
+def site_config_from_entry(entry) -> SiteConfig:
+    raw = dict(entry.rules or {})
+    raw["base_url"] = entry.base_url
+    raw.setdefault("profile", entry.profile)
+    return SiteConfig.from_dict(raw)
+
+
+def site_config_for_item(item: VideoItem) -> SiteConfig:
+    """任务所属站点的配置（与当前启用站点无关）；找不到归属才回退当前配置。"""
+    entry = site_entry_for_item(item)
+    if entry is not None and entry.rules:
+        try:
+            return site_config_from_entry(entry)
+        except (TypeError, ValueError):
+            pass
+    return SiteConfig.load(CONFIG_PATH)
+
+
 def align_to_site(url: str, config: SiteConfig) -> str:
     """切换镜像站点后，把旧域名下的页面地址对齐到当前站点。
 
@@ -294,6 +343,10 @@ class LoginRequest(BaseModel):
     username: str
     password: str
     captcha: str = ""
+
+
+class OpenFileRequest(BaseModel):
+    key: str
 
 
 class SliderCheckRequest(BaseModel):
@@ -420,7 +473,7 @@ class Store:
         with self.lock:
             previous = self.videos.get(item.identity)
             if previous:
-                for attribute in ("title", "author", "stream_url", "thumbnail_url", "duration", "views"):
+                for attribute in ("title", "author", "stream_url", "thumbnail_url", "duration", "views", "site_id"):
                     if not getattr(item, attribute):
                         setattr(item, attribute, getattr(previous, attribute))
                 item.sources = list(dict.fromkeys([*previous.sources, *item.sources]))
@@ -688,6 +741,7 @@ scheduler = DownloadScheduler()
 def queue_download(viewkeys: list[str], workers: int, fragments: int, kind: str = "download") -> Job:
     """把任务放进全局队列；workers/fragments 只为兼容旧调用，并发一律以设置中心为准。"""
     requested = list(dict.fromkeys(viewkeys))
+    entries_snapshot = site_book().snapshot()
     with store.lock:
         active_keys = {
             key for key, status in store.download_status.items()
@@ -706,6 +760,11 @@ def queue_download(viewkeys: list[str], workers: int, fragments: int, kind: str 
             )
         for key in valid:
             store.dismissed_downloads.discard(key)
+            video = store.videos.get(key)
+            if video is not None and not video.site_id:
+                owner = site_entry_for_item(video, entries_snapshot)
+                if owner is not None:
+                    video.site_id = owner.id
             for kind in ("stall", "drop"):
                 _yield_counts.pop((key, kind), None)
             # 手动重试要重新给机会：用户可能刚换了代理节点，别拿上一轮的失败次数卡死
@@ -758,6 +817,7 @@ def crawl_worker(job: Job, request: CrawlRequest) -> None:
     try:
         job.status = "running"
         config = SiteConfig.load(CONFIG_PATH)
+        site_id = current_site_id()
         if request.mode == "author":
             # quote 同时完成 URL 转义和花括号转义，避免作者输入破坏 format 模板
             start_url = config.author_url.format(author=quote(request.author, safe=""))
@@ -776,6 +836,8 @@ def crawl_worker(job: Job, request: CrawlRequest) -> None:
             crawler = Crawler(client, config)
             for item in crawler.crawl(start_url, request.pages):
                 item.add_source(source, start_url)
+                if site_id:
+                    item.site_id = site_id
                 store.add(item)
                 crawled.add(item.identity)
                 job.current += 1
@@ -1008,7 +1070,8 @@ def _note_drop() -> None:
 
 def download_one(key: str, item: VideoItem) -> None:
     """下载单个视频：解析直链 → 交给 yt-dlp。由调度器按并发上限逐条调用。"""
-    config = SiteConfig.load(CONFIG_PATH)
+    # 任务按自己所属站点的配置下载/解析，不受当前启用站点影响
+    config = site_config_for_item(item)
     settings = settings_store.snapshot()
     if item_stream_fresh(item):
         # 直链签名还没过期：一个页面请求都不发，任务立刻开始跑字节。
@@ -1228,13 +1291,20 @@ def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
-def _item_payload(item: VideoItem, config: SiteConfig | None = None, hosts: set[str] | None = None) -> dict:
+def _item_payload(
+    item: VideoItem, config: SiteConfig | None = None, hosts: set[str] | None = None, entries: list | None = None
+) -> dict:
     # identity 是 viewkey 为空时的去重主键，前端用它做选择/下载的键
     payload = asdict(item)
     payload["identity"] = item.identity
-    if config is not None:
-        # 切站点后，历史条目里的旧域名地址要对齐到当前站点，否则缩略图会裂开
-        # 该条目自己的页面域名也算「站点自身」，即使它在列表里已被删掉
+    if entries is None:
+        entries = site_book().snapshot()
+    own_entry = site_entry_for_item(item, entries)
+    payload["site_id"] = own_entry.id if own_entry is not None else (item.site_id or "")
+    payload["site_name"] = own_entry.name if own_entry is not None else ""
+    if own_entry is not None:
+        # 每个条目按「自己所属的站点」对齐（镜像站换域名也能跟上），不跟着当前启用站点跑
+        own_config = site_config_from_entry(own_entry)
         allowed = set(hosts or ())
         try:
             page_host = urlparse(payload["page_url"]).netloc.lower()
@@ -1242,7 +1312,16 @@ def _item_payload(item: VideoItem, config: SiteConfig | None = None, hosts: set[
             page_host = ""
         if page_host:
             allowed.add(page_host)
-        payload["page_url"] = align_to_site(payload["page_url"], config)
+        payload["page_url"] = align_to_site(payload["page_url"], own_config)
+        payload["thumbnail_url"] = align_media_url(payload["thumbnail_url"], own_config, allowed)
+    elif config is not None:
+        allowed = set(hosts or ())
+        try:
+            page_host = urlparse(payload["page_url"]).netloc.lower()
+        except ValueError:
+            page_host = ""
+        if page_host:
+            allowed.add(page_host)
         payload["thumbnail_url"] = align_media_url(payload["thumbnail_url"], config, allowed)
     return payload
 
@@ -1252,10 +1331,11 @@ def catalog(category: str | None = None) -> dict:
     with store.lock:
         items = list(store.videos.values())
     config = SiteConfig.load(CONFIG_PATH)
-    hosts = site_hosts()
+    entries = site_book().snapshot()
+    hosts = {urlparse(entry.base_url).netloc.lower() for entry in entries if entry.base_url}
     with store.lock:
         videos = [
-            _item_payload(item, config, hosts) for item in reversed(items)
+            _item_payload(item, config, hosts, entries) for item in reversed(items)
             if not category or category in item.sources or category == item.source
         ]
         statuses = dict(store.download_status)
@@ -1391,7 +1471,12 @@ def _remember(items: list[VideoItem]) -> None:
     for item in items:
         with store.lock:
             previous = store.videos.get(item.identity)
-            if previous is None or previous.title != item.title or previous.thumbnail_url != item.thumbnail_url:
+            if (
+                previous is None
+                or previous.title != item.title
+                or previous.thumbnail_url != item.thumbnail_url
+                or previous.site_id != item.site_id
+            ):
                 dirty = True
         store.add(item)
     if dirty:
@@ -1410,14 +1495,21 @@ def _listing_response(
 ) -> dict:
     items = result.get("items", [])
     listing_url = result.get("url", "")
+    book = site_book()
+    entries = book.snapshot()
+    active = book.active()
+    site_id = active.id if active is not None else ""
     for item in items:
         # 单条视频没有列表页，留空可省掉下载前多一次回源
         item.add_source(source, "" if kind == "video" else listing_url)
+        # 记下这条视频来自哪个站点：下载/解析按它选配置，切站点不影响老任务
+        if site_id:
+            item.site_id = site_id
     _remember(items)
     with store.lock:
         statuses = dict(store.download_status)
     return {
-        "videos": [_item_payload(item) for item in items],
+        "videos": [_item_payload(item, None, None, entries) for item in items],
         "download_status": statuses,
         "downloaded_keys": sorted(downloaded_keys().intersection(item.identity for item in items)),
         "pagination": result.get("pagination") or _single_pagination(),
@@ -1592,7 +1684,8 @@ def collect_downloads() -> dict:
         statuses = dict(store.download_status)
         dismissed = set(store.dismissed_downloads)
     config = SiteConfig.load(CONFIG_PATH)
-    hosts = site_hosts()
+    sites_snapshot = site_book().snapshot()
+    hosts = {urlparse(entry.base_url).netloc.lower() for entry in sites_snapshot if entry.base_url}
     for item in reversed(videos):
         if item.identity in dismissed:
             continue
@@ -1600,6 +1693,8 @@ def collect_downloads() -> dict:
         status = statuses.get(item.identity)
         if not matched and not status:
             continue
+        owner = site_entry_for_item(item, sites_snapshot)
+        owner_config = site_config_from_entry(owner) if owner is not None else config
         state = status.get("state", "completed") if status else "completed"
         prior_error = str((status or {}).get("error") or "")
         media_valid = False
@@ -1638,7 +1733,10 @@ def collect_downloads() -> dict:
             {
                 "viewkey": item.identity,
                 "title": item.title,
-                "thumbnail_url": align_media_url(item.thumbnail_url, config, hosts),
+                # 任务属于哪个站点（下载列表里显示徽标；下载/解析也按它，不受启用站点影响）
+                "site_id": owner.id if owner is not None else (item.site_id or ""),
+                "site_name": owner.name if owner is not None else "",
+                "thumbnail_url": align_media_url(item.thumbnail_url, owner_config, hosts),
                 "state": state,
                 "percent": status.get("percent", 100 if matched else 0) if status else 100,
                 # 速度统一由后端格式化，避免 yt-dlp 的 ANSI 颜色码漏到页面上
@@ -1731,18 +1829,40 @@ def media(key: str) -> FileResponse:
     return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})
 
 
+@app.post("/api/open-file")
+def open_local_file(request: OpenFileRequest) -> dict:
+    """用系统默认播放器打开本地视频文件（按 key 查文件，不接受客户端传路径）。"""
+    wanted = (request.key or "").strip()
+    if not wanted:
+        raise HTTPException(400, "缺少视频标识")
+    path = scan_media_files().get(wanted)
+    if path is None or not path.exists():
+        raise HTTPException(404, "本地没有找到这个视频文件")
+    try:
+        if os.name == "nt":
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
+    except OSError as exc:
+        raise HTTPException(500, f"无法打开本地文件：{exc}") from exc
+    return {"ok": True, "file_name": path.name}
+
+
 def _is_hls_url(url: str) -> bool:
     return ".m3u8" in (url or "").lower()
 
 
 def resolve_playable_stream(key: str) -> tuple[VideoItem, str]:
     """取得在线播放用的直链：签名新鲜就直接复用，否则回源解析并记下最新地址。"""
-    config = SiteConfig.load(CONFIG_PATH)
     settings = settings_store.snapshot()
     with store.lock:
         item = store.videos.get(key)
     if item is None:
         raise HTTPException(404, "这个视频不在当前目录里，请重新采集后再试")
+    # 在线播放同样按该视频所属站点的配置解析，切站点不影响旧视频
+    config = site_config_for_item(item)
     if item_stream_fresh(item):
         _allow_hls_host(key, item.stream_url)
         return item, item.stream_url

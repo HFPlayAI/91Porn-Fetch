@@ -1,5 +1,16 @@
 # 更新记录
 
+## 1.8.0
+
+这一版换上「91」LOGO，并让下载任务彻底和当前启用站点解绑；下载管理页的统计条、右键菜单也补齐了。
+
+- **程序 LOGO**：换成白底红「91」霓虹标（`static/logo.png` + 多尺寸 `assets/91fetch.ico`），用于 exe 图标、桌面窗口图标（`webview.start(icon=...)`）、页面 favicon 和左上角品牌位，不再用 PyInstaller/Python 默认图标
+- **下载任务记录所属站点**：`VideoItem` 新增 `site_id`（采集/入队时写入；旧数据按 `page_url` 域名推断），`/api/downloads` 返回 `site_id` / `site_name`，下载列表每行显示站点徽标（91porn.com / 91pinse）
+- **下载不再受「当前启用站点」影响**：`download_one`、`resolve_playable_stream`（在线播放）、`collect_downloads`（缩略图）、`_item_payload`（目录对齐）都改为按条目自己的站点配置（`site_config_for_item` / `SiteBook` 里的站点规则）解析；91porn 的任务在切到 91pinse 后仍用 classic 规则下载/播放。`SiteConfig.from_dict` 支持从站点条目构造配置
+- **下载页统计条全部可点击**：`全部任务 / 正在下载 / 等待中 / 已暂停 / 已完成 / 失败` 改成筛选按钮，点击即筛选对应列表并高亮当前项；默认筛选改为「全部任务」（不再默认只看未完成导致已完成任务看不见）
+- **下载任务右键菜单**：已完成任务 → 「播放」「打开本地文件」；未完成任务 → 「在线播放」「继续下载」（排队/下载中时禁用并显示「已在下载队列」）。新增 `POST /api/open-file`（按 key 找本地文件，用系统默认播放器打开，不接受客户端路径）
+- 静态资源版本 `?v=45`；测试 `171 passed`
+
 ## 1.7.0
 
 这一版修播放器按空格「暂停又播放」，并把布局、在线解析等待与弹窗体验一起修了；同时带上交接后的未发布改动。

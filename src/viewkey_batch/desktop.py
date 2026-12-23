@@ -97,6 +97,10 @@ def main() -> int:
         background_color="#171a18",
     )
     smoke = os.getenv("VIEWKEY_DESKTOP_SMOKE") == "1"
+    icon_path = resource_root() / "assets" / "91fetch.ico"
+    if not icon_path.exists():
+        icon_path = root / "assets" / "91fetch.ico"
+    start_args = {"icon": str(icon_path)} if icon_path.exists() else {}
 
     def _smoke_close() -> None:
         time.sleep(4.5)
@@ -111,9 +115,9 @@ def main() -> int:
             window.destroy()
 
     if smoke:
-        webview.start(_smoke_close)
+        webview.start(_smoke_close, **start_args)
     else:
-        webview.start()
+        webview.start(**start_args)
     server.should_exit = True
     return 0
 

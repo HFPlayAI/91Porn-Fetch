@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_submodules
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('src/viewkey_batch/static', 'viewkey_batch/static'), ('site.example.json', '.')]
+datas = [('src/viewkey_batch/static', 'viewkey_batch/static'), ('site.example.json', '.'), ('assets/91fetch.ico', 'assets')]
 binaries = []
 hiddenimports = []
 hiddenimports += collect_submodules('uvicorn')
@@ -36,6 +36,7 @@ exe = EXE(
     a.datas,
     [],
     name='91Fetch',
+    icon='assets/91fetch.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

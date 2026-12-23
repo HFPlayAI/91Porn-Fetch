@@ -21,7 +21,10 @@ def test_web_index_loads():
     assert "91Fetch" in response.text
     assert "下载所选" in response.text
     assert "no-store" in response.headers["cache-control"]
-    assert "app.js?v=44" in response.text
+    assert "app.js?v=45" in response.text
+    assert "/static/logo.png" in response.text
+    assert "downloadContextMenu" in response.text
+    assert 'data-filter="all"' in response.text
     assert "账号安全" not in response.text
     assert "定时下载" not in response.text
 
@@ -866,6 +869,22 @@ def test_media_route_serves_local_video_with_range(tmp_path, monkeypatch):
 
     assert client.get("/api/media", params={"key": "missing"}).status_code == 404
     assert client.get("/api/media", params={"key": "../abc123"}).status_code == 404
+
+
+def test_open_file_endpoint_uses_system_default_player(tmp_path, monkeypatch):
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    (video_dir / "演示 [abc].mp4").write_bytes(b"x" * 100)
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    opened: list[str] = []
+    monkeypatch.setattr(web.os, "startfile", lambda path: opened.append(path), raising=False)
+
+    ok = client.post("/api/open-file", json={"key": "abc"})
+
+    assert ok.status_code == 200
+    assert ok.json()["file_name"] == "演示 [abc].mp4"
+    assert opened and opened[0].endswith("演示 [abc].mp4")
+    assert client.post("/api/open-file", json={"key": "missing"}).status_code == 404
 
 
 def test_play_info_returns_local_when_file_downloaded(tmp_path, monkeypatch):

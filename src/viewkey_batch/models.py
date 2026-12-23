@@ -39,6 +39,9 @@ class VideoItem:
     listing_page: int = 0
     sources: list[str] = field(default_factory=list)
     listing_urls: dict[str, str] = field(default_factory=dict)
+    # 采集/下载入队时所属的站点 id（sites.json 里的 SiteEntry.id）。
+    # 下载/解析按它选站点配置，和「当前启用的站点」无关；旧数据为空时按 page_url 域名推断
+    site_id: str = ""
 
     @property
     def identity(self) -> str:
@@ -127,7 +130,11 @@ class SiteConfig:
 
     @classmethod
     def load(cls, path: Path) -> "SiteConfig":
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "SiteConfig":
+        raw = dict(raw)
         raw["title_selectors"] = tuple(raw.get("title_selectors", ("h1", "h2.title", "title")))
         raw["author_selectors"] = tuple(
             raw.get("author_selectors", ('.author a', 'a[href*="UID="]', 'a[href*="author="]'))

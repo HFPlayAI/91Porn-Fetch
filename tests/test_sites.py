@@ -6,7 +6,7 @@ import respx
 from fastapi.testclient import TestClient
 
 import viewkey_batch.web as web
-from viewkey_batch.models import SiteConfig
+from viewkey_batch.models import SiteConfig, VideoItem
 from viewkey_batch.sites import (
     SiteBook,
     normalize_base_url,
@@ -190,6 +190,47 @@ def test_catalog_payload_rebases_old_domain_after_switch(site_env, tmp_path, mon
     assert videos["abc"]["thumbnail_url"].startswith("https://backup.example.com/thumb/")
     # 非站点域名（CDN）不应该被改写
     assert videos["def"]["thumbnail_url"] == "https://cdn.other.test/t/def.jpg"
+
+
+def test_site_config_for_item_uses_items_own_site_not_active(site_env):
+    """切到 91pinse 后，旧的 91porn 任务仍按 91porn 的规则配置解析/下载。"""
+    book = web.site_book()
+    pinse = book.add("91pinse", "https://91pinse.com", "pinse")
+    book.set_active(pinse.id)
+
+    old_item = VideoItem("https://91porn.com/view_video.php?viewkey=abc", "abc", title="旧任务")
+    config = web.site_config_for_item(old_item)
+    assert config.base_url == "https://91porn.com"
+    assert config.profile == "classic"
+    assert config.stream_mode == "html"
+
+    pinse_item = VideoItem("https://91pinse.com/v/123", "123", title="新任务")
+    pinse_config = web.site_config_for_item(pinse_item)
+    assert pinse_config.base_url == "https://91pinse.com"
+    assert pinse_config.profile == "pinse"
+
+
+def test_collect_downloads_marks_item_site_when_active_site_differs(site_env, tmp_path, monkeypatch):
+    """下载列表要能看出任务属于哪个站点；切站点不改变旧任务的站点归属。"""
+    book = web.site_book()
+    pinse = book.add("91pinse", "https://91pinse.com", "pinse")
+    book.set_active(pinse.id)
+    monkeypatch.setattr(web, "CATALOG_PATH", tmp_path / "catalog.jsonl")
+    monkeypatch.setattr(web, "STATE_PATH", tmp_path / "state.json")
+    isolated = web.Store()
+    isolated.add(VideoItem("https://91porn.com/view_video.php?viewkey=abc", "abc", title="演示"))
+    isolated.download_status["abc"] = {"state": "completed", "percent": 100}
+    monkeypatch.setattr(web, "store", isolated)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(web, "get_video_dir", lambda: video_dir)
+    (video_dir / "演示 [abc].mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 70000)
+
+    payload = web.collect_downloads()
+    entry = next(item for item in payload["downloads"] if item["viewkey"] == "abc")
+
+    assert entry["site_id"] == "91porn-com"
+    assert entry["site_name"] == "91porn.com"
 
 
 # ---- 代理设置 ----
