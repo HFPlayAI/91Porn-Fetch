@@ -1,6 +1,6 @@
 # 91Fetch 项目移交报告
 
-> 交接时间：2026-12-23 21:35　|　交接版本：**1.8.1**　|　仓库：`https://github.com/HFPlayAI/91Porn-Fetch.git`（分支 `main`）
+> 交接时间：2026-12-23 21:45　|　交接版本：**1.9.0**　|　仓库：`https://github.com/HFPlayAI/91Porn-Fetch.git`（分支 `main`）
 
 ## 1. 一句话说清这个项目
 
@@ -14,12 +14,12 @@
 
 | 项 | 值 |
 |---|---|
-| HEAD | `2dcf101 fix: 登录固定使用 91porn 配置并改看 index.php 判定，识别新账号每日观看上限（1.8.1）`（本报告另有 docs 提交，以 `git log -1` 为准） |
-| 与远端 | `main` 比 `origin/main` **领先 19 个本地提交**（未 push；按用户约定，push 必须单独确认） |
-| 版本号 | `pyproject.toml` = `1.8.1`，`src/viewkey_batch/__init__.py` = `1.8.1` |
+| HEAD | `6f92cc2 feat: 圆角 91 图标、顶栏使用说明按钮与说明弹窗（1.9.0）`（本报告另有 docs 提交，以 `git log -1` 为准） |
+| 与远端 | `main` 比 `origin/main` **领先 21 个本地提交**（未 push；按用户约定，push 必须单独确认） |
+| 版本号 | `pyproject.toml` = `1.9.0`，`src/viewkey_batch/__init__.py` = `1.9.0` |
 | 测试 | `173 passed`（`.venv/Scripts/python.exe -m pytest tests -q`，10 个测试文件） |
-| 已发布 | 最新 Release 仍是 `v1.1.15`；1.1.16–1.8.1 只做了本地提交，**没有** push / tag / Release |
-| exe | 根目录 `91Fetch.exe` = `dist/91Fetch.exe` = 1.8.1 构建（71,163,732 B，2026-12-23 21:32；已带 `assets/91fetch.ico` exe 图标）；`91Fetch.spec` 已提交（`icon='assets/91fetch.ico'`） |
+| 已发布 | 最新 Release 仍是 `v1.1.15`；1.1.16–1.9.0 只做了本地提交，**没有** push / tag / Release |
+| exe | 根目录 `91Fetch.exe` = `dist/91Fetch.exe` = 1.9.0 构建（71,104,026 B，2026-12-23 21:44；已带**圆角 91** `assets/91fetch.ico` exe 图标）；`91Fetch.spec` 已提交（`icon='assets/91fetch.ico'`） |
 | 旧文件 | 根目录 `91Fetch-1.3.0-old.exe`（71,044,638 B）、`91Fetch-1.6.0-old.exe`（71,053,489 B）、`91Fetch-1.7.0-old.exe`（71,055,660 B），被 `.gitignore` 的 `/*.exe` 忽略，可删 |
 | 数据 | `downloads/`：98 completed / 0 paused / 0 failed / 0 queued；`videos/` 100 个文件（98 mp4 + 2 `.part` 残留），约 7,551 MB；`catalog.jsonl` 6,188 行 |
 | 登录态 | **`downloads/cookies.txt` 存在**（2,066 B，mtime 21:31，用户手动从浏览器复制）；实测有效：带它访问 `/index.php` 能看到用户名 `baibaishow` 与「退出」 |
@@ -72,10 +72,10 @@ node --check src\viewkey_batch\static\app.js
 | `cache.py` | 222 | 列表快照缓存（10 分钟）+ `PrefetchQueue` |
 | `cli.py` | 220 | 命令行采集/下载（不走桌面壳） |
 | `profiles.py` | 162 | `classic` / `pinse` 规则模板（classic `title_selectors` 已加 `h4.login_register_header`） |
-| `static/app.js` | 1866 | 全部前端：`render()` :181、`openPlayer()` :337（本地/在线自动切换 + hls.js）、`openVideoContextMenu()` :390（封面右键 播放/下载）、`openDownloadContextMenu()` :427（下载任务右键：已完成 播放/打开本地文件，未完成 在线播放/继续下载）、`uiConfirm()` :458（居中确认弹窗）、`refreshCaptcha()` :914 / `bindSlider()` :951（滑块登录）、键盘分工（原生空格/音量 + 自管 ±5 秒）、悬停预解析、下载汇总筛选（全部可点）、下载浏览徽标、下载轮询与完成 Toast、状态徽标 |
-| `static/index.html` | 305 | 单页骨架；LOGO（`<link rel="icon">` + 品牌 `<img>`）、顶栏搜索框+站点切换、下载汇总筛选按钮、滑块验证 UI、播放器弹窗（含快捷键说明）、封面右键菜单、下载任务右键菜单、居中确认弹窗；资源版本 `?v=45`（改 JS/CSS 后 +1 并同步 `tests/test_web.py` 断言 `app.js?v=45`） |
-| `static/styles.css` | 432 | 样式（白底 LOGO 品牌位、播放器、两个右键菜单、居中确认弹窗、滑块、下载中徽标、下载站点徽标、可点汇总筛选、sticky 侧栏、顶栏搜索布局） |
-| `static/logo.png` + `assets/91fetch.ico` | — | 白底红「91」LOGO（1.8.0）：logo.png 256×256 用于页面品牌位/favicon；91fetch.ico 多尺寸（16…256）用于 exe 图标与窗口图标（`desktop.py` 传 `webview.start(icon=...)`） |
+| `static/app.js` | 1891 | 全部前端：`render()` :181、`openPlayer()` :337（本地/在线自动切换 + hls.js）、`openVideoContextMenu()` :390（封面右键 播放/下载）、`openDownloadContextMenu()` :427（下载任务右键：已完成 播放/打开本地文件，未完成 在线播放/继续下载）、`uiConfirm()` :458（居中确认弹窗）、`openHelpModal()` :495（使用说明弹窗）、`refreshCaptcha()` / `bindSlider()`（滑块登录）、键盘分工（原生空格/音量 + 自管 ±5 秒）、悬停预解析、下载汇总筛选（全部可点）、下载浏览徽标、下载轮询与完成 Toast、状态徽标 |
+| `static/index.html` | 322 | 单页骨架；圆角 LOGO（`<link rel="icon">` + 品牌 `<img>`）、顶栏「使用说明」按钮 + 搜索框 + 站点切换、下载汇总筛选按钮、滑块验证 UI、播放器弹窗（含快捷键说明）、封面右键菜单、下载任务右键菜单、居中确认弹窗、使用说明弹窗；资源版本 `?v=46`（改 JS/CSS 后 +1 并同步 `tests/test_web.py` 断言 `app.js?v=46`） |
+| `static/styles.css` | 438 | 样式（圆角 LOGO 品牌位、使用说明按钮/弹窗、播放器、两个右键菜单、居中确认弹窗、滑块、下载中徽标、下载站点徽标、可点汇总筛选、sticky 侧栏、顶栏搜索布局） |
+| `static/logo.png` + `assets/91fetch.ico` | — | **圆角版**白底红「91」LOGO（1.9.0）：透明圆角外沿 + 白色圆角底板 + 浅灰描边 + 红色霓虹「91」；logo.png 256×256 用于页面品牌位/favicon；91fetch.ico 多尺寸（16…256）用于 exe 图标与窗口图标（`desktop.py` 传 `webview.start(icon=...)`） |
 | `static/vendor/hls.min.js` | — | 内置 hls.js 1.5.20（Apache-2.0，`hls.LICENSE.txt` 同目录），415 KB |
 | `91Fetch.spec` | — | PyInstaller 配置（收集 `webview`/`yt_dlp`/`imageio_ffmpeg`、`uvicorn` 子模块、静态资源、`site.example.json`） |
 
@@ -144,7 +144,8 @@ node --check src\viewkey_batch\static\app.js
 - `/api/downloads` 每条新增 `site_id` / `site_name`；前端下载行显示徽标 `.download-site-badge`（`91porn.com` / `91pinse`）；行模板签名用 `viewkey:site_id`。
 - 下载汇总条 6 个数字变成 `button.summary-filter[data-filter=all|downloading|queued|paused|completed|failed]`，点击设置 `state.downloadFilter` 并重渲染；**默认筛选改为 `all`**（不再默认只看「未完成」，避免 98 条已完成看不见）。侧栏「未完成 / 已下载 / 下载失败」照旧。
 - 下载任务右键菜单 `#downloadContextMenu`（`openDownloadContextMenu`）：已完成 →「播放」（`openPlayer` 本地 `/api/media`）、「打开本地文件」（`POST /api/open-file` → `os.startfile` / `open` / `xdg-open`）；未完成 →「在线播放」（`openPlayer` 自动走在线）、「继续下载」（`POST /api/downloads` 单条入队；排队/下载中禁用并显示「已在下载队列」）。Esc / 点空白 / 滚动 / 切视图关闭。
-- LOGO：`static/logo.png`（白底红「91」，256px）用于 favicon 与左上 `.brand-mark img`；`assets/91fetch.ico`（16/24/32/48/64/128/256）用于 PyInstaller EXE 图标（spec `icon='assets/91fetch.ico'` + 数据打包）与 `webview.start(icon=...)` 窗口图标。
+- LOGO（1.9.0 圆角版）：`static/logo.png`（白底红「91」+ 白色圆角底板 + 浅灰描边，透明圆角外沿，256px）用于 favicon 与左上 `.brand-mark img`；`assets/91fetch.ico`（16/24/32/48/64/128/256）用于 PyInstaller EXE 图标（spec `icon='assets/91fetch.ico'` + 数据打包）与 `webview.start(icon=...)` 窗口图标。`.brand-mark` 本身不加边框（圆角/描边在图里）。
+- **使用说明**（1.9.0）：顶栏 `.help-button#helpButton`（品牌与搜索框之间）→ `openHelpModal()` 打开居中 `#helpModal`（`.confirm-modal` 同款样式），标题「软件使用说明」+ 两条：① 须挂梯子并在设置中心配置本地代理；② 91PORN 对账号有要求，推荐无登录需求的 91PINSE 站点。按钮「我知道了」/`Esc`/点遮罩关闭。
 
 ## 6. 已知问题与待办（接手后先看）
 
@@ -216,11 +217,12 @@ $env:VIEWKEY_DATA_DIR='...临时数据目录...'; .\91Fetch.exe; Get-Content $en
 
 ## 9. 交接前已核对的清单
 
-- [x] `git status` 干净，`HEAD = 2dcf101`（本报告提交后 +1），`main` 领先 `origin/main` 18 个本地提交（未推送）
-- [x] `pyproject.toml` / `__init__.py` 版本 = `1.8.1`
+- [x] `git status` 干净，`HEAD = 6f92cc2`（本报告提交后 +1），`main` 领先 `origin/main` 21 个本地提交（未推送）
+- [x] `pyproject.toml` / `__init__.py` 版本 = `1.9.0`
 - [x] `.venv/Scripts/python.exe -m pytest tests -q` → `173 passed`
 - [x] `node --check src/viewkey_batch/static/app.js` 通过
-- [x] 根目录 `91Fetch.exe` = `dist/91Fetch.exe`（1.8.1 构建，71,163,732 B，21:32；PyInstaller 日志 `Copying icon to EXE`）；冒烟通过（title=91Fetch、nav=3、exit 0）
+- [x] 根目录 `91Fetch.exe` = `dist/91Fetch.exe`（1.9.0 构建，71,104,026 B，21:44；PyInstaller 日志 `Copying icon to EXE`，圆角 91 图标）；冒烟通过（title=91Fetch、nav=3、exit 0）
+- [x] ego-browser 实测 1.9.0：品牌位/ favicon 用圆角 logo.png（加载成功）、顶栏「使用说明」按钮在品牌与搜索之间（brandRight 170 < helpLeft 188 < helpRight 283 < searchLeft 397）、点击弹居中说明弹窗（两条文案、无 127.0.0.1）、「我知道了」/Esc/点遮罩均可关闭
 - [x] 真实登录实测 1.8.1（临时数据目录，用户账号 `baibaishow`）：滑块相关匹配 → check「验证通过」→ login 成功（11 条 Cookie）→ `/api/account/verify`「已登录」；用户手动复制的 `downloads/cookies.txt` 也实测有效（`/index.php` 有用户名+退出）
 - [x] 在线播放 9196c585… 失败原因已定位：今日新增视频 + 新账号每日 10 个最新视频上限已到（页面提示），1.8.1 已给出明确提示
 - [x] 未 push、未打新 tag、未发新 Release（最后一次发布仍是 v1.1.15）
